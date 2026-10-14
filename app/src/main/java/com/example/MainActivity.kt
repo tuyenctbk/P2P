@@ -36,11 +36,18 @@ class MainActivity : ComponentActivity() {
             val localizedContext = androidx.compose.runtime.remember(context, currentLocale) {
                 val config = android.content.res.Configuration(context.resources.configuration)
                 config.setLocale(currentLocale)
-                context.createConfigurationContext(config)
+                val localized = context.createConfigurationContext(config)
+                object : android.content.ContextWrapper(this@MainActivity), androidx.activity.result.ActivityResultRegistryOwner {
+                    override fun getResources(): android.content.res.Resources = localized.resources
+                    override fun getAssets(): android.content.res.AssetManager = localized.assets
+                    override val activityResultRegistry: androidx.activity.result.ActivityResultRegistry
+                        get() = this@MainActivity.activityResultRegistry
+                }
             }
 
             androidx.compose.runtime.CompositionLocalProvider(
-                androidx.compose.ui.platform.LocalContext provides localizedContext
+                androidx.compose.ui.platform.LocalContext provides localizedContext,
+                androidx.activity.compose.LocalActivityResultRegistryOwner provides this@MainActivity
             ) {
                 MyApplicationTheme(
                     themeMode = themeMode,
