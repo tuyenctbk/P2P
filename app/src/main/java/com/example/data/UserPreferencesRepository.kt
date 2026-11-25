@@ -33,7 +33,21 @@ class UserPreferencesRepository(private val context: Context) {
         val KEY_DIAGNOSTIC_OVERLAY = booleanPreferencesKey("diagnostic_overlay_visible")
         val KEY_BACKGROUND_SYNC_ENABLED = booleanPreferencesKey("background_sync_enabled")
         val KEY_LAST_BACKGROUND_SYNC = stringPreferencesKey("last_background_sync_timestamp")
+        val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val KEY_ALWAYS_ON_MESH = booleanPreferencesKey("always_on_mesh_enabled")
     }
+
+    val onboardingCompletedFlow: Flow<Boolean> = context.dataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { preferences ->
+            preferences[KEY_ONBOARDING_COMPLETED] ?: migrateLegacyOnboarding()
+        }
 
     val themeModeFlow: Flow<String> = context.dataStore.data
         .catch { exception ->
@@ -140,7 +154,7 @@ class UserPreferencesRepository(private val context: Context) {
             }
         }
         .map { preferences ->
-            preferences[KEY_DIAGNOSTIC_OVERLAY] ?: true
+            preferences[KEY_DIAGNOSTIC_OVERLAY] ?: false
         }
 
     val backgroundSyncEnabledFlow: Flow<Boolean> = context.dataStore.data
@@ -165,6 +179,18 @@ class UserPreferencesRepository(private val context: Context) {
         }
         .map { preferences ->
             preferences[KEY_LAST_BACKGROUND_SYNC]
+        }
+
+    val alwaysOnMeshFlow: Flow<Boolean> = context.dataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { preferences ->
+            preferences[KEY_ALWAYS_ON_MESH] ?: false
         }
 
     suspend fun setThemeMode(mode: String) {
@@ -233,7 +259,24 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_ONBOARDING_COMPLETED] = completed
+        }
+    }
+
+    suspend fun setAlwaysOnMeshEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_ALWAYS_ON_MESH] = enabled
+        }
+    }
+
     // Seamless migration helpers from legacy SharedPreferences
+    private fun migrateLegacyOnboarding(): Boolean {
+        val legacyPrefs = context.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
+        return legacyPrefs.getBoolean("onboarding_completed", false)
+    }
+
     private fun migrateLegacyTheme(): String {
         val legacyPrefs = context.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
         return legacyPrefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM"

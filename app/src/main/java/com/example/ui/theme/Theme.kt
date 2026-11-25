@@ -2,6 +2,7 @@ package com.example.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -9,6 +10,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 
 fun parseHexColor(hexString: String, fallback: Color): Color {
@@ -34,38 +36,57 @@ fun parseHexColor(hexString: String, fallback: Color): Color {
 private fun createDynamicColorScheme(
     accentColor: Color,
     useDarkTheme: Boolean
-): androidx.compose.material3.ColorScheme {
+): ColorScheme {
+    val onPrimaryColor = if (accentColor.luminance() > 0.45f) Color(0xFF090D16) else Color.White
     return if (useDarkTheme) {
         darkColorScheme(
             primary = accentColor,
+            onPrimary = onPrimaryColor,
+            primaryContainer = accentColor.copy(alpha = 0.22f),
+            onPrimaryContainer = TextPrimaryDark,
             secondary = SecondaryCyanDark,
-            tertiary = SecondaryCyanDark,
+            onSecondary = Color(0xFF062030),
+            secondaryContainer = SecondaryContainerDark,
+            onSecondaryContainer = Color(0xFFBAE6FD),
+            tertiary = SuccessGreen,
+            onTertiary = Color(0xFF052E16),
             background = DarkBackground,
-            surface = DarkSurface,
-            surfaceVariant = DarkSurfaceVariant,
-            onPrimary = Color.Black,
-            onSecondary = Color.Black,
             onBackground = TextPrimaryDark,
+            surface = DarkSurface,
             onSurface = TextPrimaryDark,
+            surfaceVariant = DarkSurfaceVariant,
             onSurfaceVariant = TextSecondaryDark,
             outline = FrostedBorderDark,
-            error = ErrorRed
+            outlineVariant = Color(0x18FFFFFF),
+            error = ErrorRed,
+            onError = Color.White,
+            errorContainer = Color(0xFF451219),
+            onErrorContainer = Color(0xFFFECACA)
         )
     } else {
         lightColorScheme(
             primary = accentColor,
+            onPrimary = onPrimaryColor,
+            primaryContainer = accentColor.copy(alpha = 0.14f),
+            onPrimaryContainer = Color(0xFF1E1B4B),
             secondary = SecondaryCyan,
-            tertiary = SecondaryCyan,
-            background = LightBackground,
-            surface = LightSurface,
-            surfaceVariant = LightSurfaceVariant,
-            onPrimary = Color.White,
             onSecondary = Color.White,
+            secondaryContainer = SecondaryContainerLight,
+            onSecondaryContainer = Color(0xFF0C4A6E),
+            tertiary = SuccessGreen,
+            onTertiary = Color.White,
+            background = LightBackground,
             onBackground = TextPrimaryLight,
+            surface = LightSurface,
             onSurface = TextPrimaryLight,
+            surfaceVariant = LightSurfaceVariant,
             onSurfaceVariant = TextSecondaryLight,
             outline = FrostedBorderLight,
-            error = ErrorRed
+            outlineVariant = Color(0x140F172A),
+            error = ErrorRed,
+            onError = Color.White,
+            errorContainer = Color(0xFFFEE2E2),
+            onErrorContainer = Color(0xFF7F1D1D)
         )
     }
 }
@@ -103,5 +124,3 @@ fun MyApplicationTheme(
 
     MaterialTheme(colorScheme = colorScheme, typography = Typography, content = content)
 }
-
-

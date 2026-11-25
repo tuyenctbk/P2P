@@ -302,16 +302,6 @@ object P2PExceptionHandler {
         )
     }
 
-    fun triggerTestSocketError(targetIp: String = "192.168.1.254") {
-        val testEx = java.net.ConnectException("Diagnostic Test: Connection refused by target peer $targetIp:8888")
-        recordSocketFailure(testEx, targetIp = targetIp, action = "DIAGNOSTIC_SIMULATION", payloadSize = 128)
-    }
-
-    fun triggerTestBackgroundSyncError() {
-        val testEx = java.io.IOException("Diagnostic Test: Network timeout during background scheduled messages sync")
-        recordBackgroundSyncFailure(testEx, syncPhase = "SIMULATED_DISPATCH", isPowerSaver = true)
-    }
-
     fun clearDiagnosticLogs() {
         _recentErrors.value = emptyList()
         socketErrorCount.set(0)

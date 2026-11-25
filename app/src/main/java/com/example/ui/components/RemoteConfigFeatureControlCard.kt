@@ -393,7 +393,7 @@ fun RemoteConfigFeatureControlCard(
                     OutlinedTextField(
                         value = bannerInput,
                         onValueChange = { bannerInput = it },
-                        placeholder = { Text("e.g. 🚀 Welcome to P2P Secure Mesh v6.0!") },
+                        placeholder = { Text(stringResource(R.string.remote_config_banner_placeholder)) },
                         singleLine = false,
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth()
@@ -412,7 +412,7 @@ fun RemoteConfigFeatureControlCard(
             },
             dismissButton = {
                 TextButton(onClick = { showEditBannerDialog = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.cancel))
                 }
             }
         )

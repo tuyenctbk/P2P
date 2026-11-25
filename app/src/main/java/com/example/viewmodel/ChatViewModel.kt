@@ -13,16 +13,22 @@ import com.example.network.NetworkConnectivityMonitor
 import com.example.network.NetworkStatus
 import com.example.network.P2PBackgroundSyncScheduler
 import com.example.network.P2PNetworkManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ChatUiState(
     val myName: String = "User",
@@ -48,10 +54,69 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val userPreferencesRepository = UserPreferencesRepository(application)
     val connectivityMonitor = NetworkConnectivityMonitor(application)
 
+    // Resilient 3-Tier AI, Hybrid Quota Ledger & On-Device Fallbacks
+    private val byokKeyStore = com.example.ai.ByokKeyStore(application)
+    private val quotaManager = com.example.ai.UsageQuotaManager.apply {
+        initialize(application, byokKeyStore)
+    }
+    private val aiRouter = com.example.ai.P2PAiRouter(quotaManager, byokKeyStore)
+    private val pendingAudioMemoStore = com.example.ai.PendingAudioMemoStore(application)
+    private val speechHelper = com.example.ai.OnDeviceSpeechHelper(application)
+    private val chatbotHistoryStore = com.example.ai.ChatbotHistoryStore(application)
+
+    val quotaSnapshot: StateFlow<com.example.ai.QuotaSnapshot> = quotaManager.snapshot
+    val pendingAudioMemos: StateFlow<List<com.example.ai.PendingAudioMemo>> = pendingAudioMemoStore.memos
+
+    private val _aiState = MutableStateFlow(AiAssistantUiState())
+    val aiState: StateFlow<AiAssistantUiState> = _aiState.asStateFlow()
+
+    private val _chatbotMessages = MutableStateFlow<List<com.example.ai.ChatbotTurn>>(
+        chatbotHistoryStore.getHistory("GLOBAL")
+    )
+    val chatbotMessages: StateFlow<List<com.example.ai.ChatbotTurn>> = _chatbotMessages.asStateFlow()
+
+    private val _isChatbotStreaming = MutableStateFlow(false)
+    val isChatbotStreaming: StateFlow<Boolean> = _isChatbotStreaming.asStateFlow()
+
+    val conversationalState: StateFlow<ConversationalUiState> = combine(
+        _chatbotMessages,
+        _isChatbotStreaming,
+        quotaManager.snapshot,
+        _aiState
+    ) { history, streaming, quota, ai ->
+        val latestModelTier = history.lastOrNull { it.role == com.example.ai.ChatbotRole.MODEL && it.tierUsed != null }?.tierUsed
+            ?: quota.recommendedCloudTier
+        ConversationalUiState(
+            messages = history,
+            isStreaming = streaming,
+            activeTier = latestModelTier,
+            remainingCredits = quota.remainingCredits,
+            monthlyLimit = quota.totalMonthlyLimit,
+            isQuotaExhausted = quota.isExhausted,
+            isReflexFallbackActive = latestModelTier == com.example.ai.AiCapabilityTier.TIER_3_LOCAL_FALLBACK,
+            lastStatusNotice = ai.latestStatusNotice
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ConversationalUiState())
+
+    private var activeChatbotJob: kotlinx.coroutines.Job? = null
+    private var lastChatbotPrompt: String? = null
+    private var lastTranslateInput: Pair<String, String>? = null
+    private var lastVisionBitmap: android.graphics.Bitmap? = null
+    private var lastEmblemSeed: String = "P2P Mesh Node"
+
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
     // Persistent Jetpack DataStore Flows
+    val isOnboardingCompleted: StateFlow<Boolean?> = userPreferencesRepository.onboardingCompletedFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val _pendingDeepLinkChat = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val pendingDeepLinkChat: SharedFlow<Unit> = _pendingDeepLinkChat.asSharedFlow()
+
+    private val _uiMessageEvent = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val uiMessageEvent: SharedFlow<String> = _uiMessageEvent.asSharedFlow()
+
     val themeMode: StateFlow<String> = userPreferencesRepository.themeModeFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, "SYSTEM")
 
@@ -68,13 +133,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val isDiagnosticOverlayVisible: StateFlow<Boolean> = userPreferencesRepository.diagnosticOverlayFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val isBackgroundSyncEnabled: StateFlow<Boolean> = userPreferencesRepository.backgroundSyncEnabledFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     val lastBackgroundSync: StateFlow<String?> = userPreferencesRepository.lastBackgroundSyncFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val isAlwaysOnMeshEnabled: StateFlow<Boolean> = userPreferencesRepository.alwaysOnMeshFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val isMeshServiceRunning: StateFlow<Boolean> = com.example.network.P2PMeshForegroundService.isRunning
+
+    // E2EE & Chunked File Streaming & mDNS State
+    val myPublicKeyBase64: String get() = p2pManager.cryptoManager.myPublicKeyBase64
+    val myShortFingerprint: String get() = p2pManager.cryptoManager.myShortFingerprint
+    val peerPublicKeys: StateFlow<Map<String, String>> = p2pManager.peerPublicKeys
+    val transferProgress: StateFlow<Map<Long, Float>> = p2pManager.transferProgress
+    val nsdStatus: StateFlow<String> = p2pManager.nsdStatus
 
     // Connectivity & Wi-Fi Listener State
     val networkStatus: StateFlow<NetworkStatus> = connectivityMonitor.networkStatus
@@ -186,10 +263,31 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Schedule WorkManager periodic background sync
+        // Sync DataStore Power Saver & Audio/Haptic preferences into runtime managers
         viewModelScope.launch {
+            userPreferencesRepository.powerSaverFlow.collect { enabled ->
+                p2pManager.setForcePowerSaver(enabled)
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                userPreferencesRepository.soundEnabledFlow,
+                userPreferencesRepository.hapticEnabledFlow
+            ) { sound, haptic -> sound to haptic }.collect { (sound, haptic) ->
+                audioNotifier.syncPreferences(sound, haptic)
+            }
+        }
+
+        // Schedule WorkManager 24h AI usage quota reset unconditionally for every user
+        com.example.ai.UsageQuotaResetScheduler.scheduleDailyReset(application)
+
+        // Schedule WorkManager periodic background sync only if enabled
+        viewModelScope.launch {
+            val syncEnabled = userPreferencesRepository.backgroundSyncEnabledFlow.first()
             val powerSaver = userPreferencesRepository.powerSaverFlow.first()
-            P2PBackgroundSyncScheduler.schedulePeriodicSync(application, powerSaver)
+            if (syncEnabled) {
+                P2PBackgroundSyncScheduler.schedulePeriodicSync(application, powerSaver)
+            }
         }
 
         // Listen for Wi-Fi / subnet network switch events
@@ -202,7 +300,44 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Load blocked peers and keep in sync with P2PNetworkManager
+        // Load blocked peers and saved E2EE public keys into P2PNetworkManager
+        viewModelScope.launch {
+            chatDao.getAllPeersList().forEach { peer ->
+                if (peer.publicKeyBase64.isNotBlank()) {
+                    p2pManager.registerPeerPublicKey(peer.address, peer.publicKeyBase64, isPinned = peer.isKeyVerified)
+                }
+            }
+        }
+        viewModelScope.launch {
+            p2pManager.keyDiscoveredEvents.collect { (ip, pubKey) ->
+                val existing = chatDao.getPeer(ip)
+                if (existing != null) {
+                    if (existing.publicKeyBase64 != pubKey) {
+                        chatDao.updatePeerPublicKey(ip, pubKey, existing.isKeyVerified && existing.publicKeyBase64 == pubKey)
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            p2pManager.keyMismatchEvents.collect { ip ->
+                _uiMessageEvent.tryEmit("Security Alert: Peer $ip presented a different key than your verified QR key!")
+            }
+        }
+        viewModelScope.launch {
+            userPreferencesRepository.alwaysOnMeshFlow.collect { enabled ->
+                if (enabled) {
+                    try {
+                        com.example.network.P2PMeshForegroundService.start(
+                            getApplication(),
+                            _uiState.value.myName,
+                            _uiState.value.localIp
+                        )
+                    } catch (_: Exception) {}
+                } else {
+                    com.example.network.P2PMeshForegroundService.stop(getApplication())
+                }
+            }
+        }
         viewModelScope.launch {
             chatDao.getBlockedPeerAddressesFlow().collect { addresses ->
                 p2pManager.setBlockedPeers(addresses.toSet())
@@ -294,7 +429,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 lastSeen = System.currentTimeMillis(),
                                 isConnected = true,
                                 presenceState = "ONLINE",
-                                isBlocked = false
+                                isBlocked = false,
+                                isArchived = existing?.isArchived ?: false,
+                                latencyMs = existing?.latencyMs ?: 0L,
+                                publicKeyBase64 = existing?.publicKeyBase64?.ifBlank { p2pManager.getPeerPublicKey(ip).orEmpty() }
+                                    ?: p2pManager.getPeerPublicKey(ip).orEmpty(),
+                                isKeyVerified = existing?.isKeyVerified ?: false
                             )
                         )
                     }
@@ -306,7 +446,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             p2pManager.peerPresence.collect { presenceMap ->
                 val currentSelected = _uiState.value.selectedPeerAddress
-                if (currentSelected != null && currentSelected != "GROUP" && currentSelected != "127.0.0.2") {
+                if (currentSelected != null && currentSelected != "GROUP") {
                     val info = presenceMap[currentSelected]
                     val isTyping = info?.presenceState == "TYPING"
                     _uiState.value = _uiState.value.copy(
@@ -339,7 +479,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 // Log Analytics event for incoming message
                 firebaseService.logMessageReceived(
                     type = event.attachmentType.ifEmpty { "TEXT" },
-                    isEncrypted = true,
+                    isEncrypted = event.isEncrypted,
                     hasAttachment = event.attachmentType != "NONE"
                 )
 
@@ -366,7 +506,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 chatDao.insertMessage(groupMessage)
 
-                // Ensure sender is in saved peers
+                // Ensure sender is in saved peers while preserving existing archive/latency/key state
                 chatDao.insertPeer(
                     ChatPeer(
                         address = event.peerIp,
@@ -374,7 +514,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         lastSeen = System.currentTimeMillis(),
                         isConnected = true,
                         presenceState = "ONLINE",
-                        isBlocked = false
+                        isBlocked = false,
+                        isArchived = existingPeer?.isArchived ?: false,
+                        latencyMs = existingPeer?.latencyMs ?: 0L,
+                        publicKeyBase64 = existingPeer?.publicKeyBase64?.ifBlank { p2pManager.getPeerPublicKey(event.peerIp).orEmpty() }
+                            ?: p2pManager.getPeerPublicKey(event.peerIp).orEmpty(),
+                        isKeyVerified = existingPeer?.isKeyVerified ?: false
                     )
                 )
             }
@@ -391,7 +536,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val now = System.currentTimeMillis()
 
                 for (peer in peers) {
-                    if (peer.address == "127.0.0.2" || peer.address == "GROUP") {
+                    if (peer.address == "GROUP") {
                         chatDao.insertPeer(peer.copy(isConnected = true, presenceState = "ONLINE", lastSeen = now))
                     } else {
                         val info = presenceMap[peer.address]
@@ -416,6 +561,114 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun completeOnboarding() {
+        viewModelScope.launch {
+            userPreferencesRepository.setOnboardingCompleted(true)
+        }
+    }
+
+    fun handleDeepLinkPeer(address: String, name: String, publicKeyBase64: String? = null) {
+        viewModelScope.launch {
+            if (address.isNotBlank()) {
+                val trimmedIp = address.trim()
+                val peerName = if (name.isBlank()) trimmedIp else name.trim()
+                val existing = chatDao.getPeer(trimmedIp)
+                val validPub = publicKeyBase64?.trim()?.takeIf { p2pManager.cryptoManager.isValidPublicKey(it) }
+                if (validPub != null) {
+                    p2pManager.registerPeerPublicKey(trimmedIp, validPub, isPinned = true)
+                }
+                chatDao.insertPeer(
+                    ChatPeer(
+                        address = trimmedIp,
+                        name = peerName,
+                        lastSeen = System.currentTimeMillis(),
+                        isConnected = true,
+                        isBlocked = existing?.isBlocked ?: false,
+                        isArchived = false,
+                        latencyMs = existing?.latencyMs ?: 0L,
+                        publicKeyBase64 = validPub ?: existing?.publicKeyBase64.orEmpty(),
+                        isKeyVerified = (validPub != null) || (existing?.isKeyVerified == true)
+                    )
+                )
+                firebaseService.logPeerConnected(trimmedIp, isManual = true)
+                selectPeer(trimmedIp, peerName)
+                _pendingDeepLinkChat.tryEmit(Unit)
+            }
+        }
+    }
+
+    fun computeSafetyNumber(peerAddress: String): String? {
+        val pubKey = p2pManager.getPeerPublicKey(peerAddress)
+            ?: savedPeers.value.find { it.address == peerAddress }?.publicKeyBase64
+        if (pubKey.isNullOrBlank()) return null
+        return p2pManager.cryptoManager.computeSafetyNumber(pubKey)
+    }
+
+    fun runKeyHandshake(peerAddress: String) {
+        if (peerAddress.isBlank() || peerAddress == "GROUP") return
+        viewModelScope.launch {
+            val remotePub = p2pManager.exchangeKeyWithPeer(peerAddress)
+            if (remotePub != null) {
+                val existing = chatDao.getPeer(peerAddress)
+                if (existing != null) {
+                    val stillVerified = existing.isKeyVerified && existing.publicKeyBase64 == remotePub
+                    chatDao.updatePeerPublicKey(peerAddress, remotePub, stillVerified)
+                }
+                _uiMessageEvent.tryEmit("ECDH P-256 key handshake verified (AES-256-GCM active).")
+            } else {
+                _uiMessageEvent.tryEmit("Peer is offline; key exchange will run automatically on connect.")
+            }
+        }
+    }
+
+    fun togglePeerKeyVerified(peerAddress: String) {
+        viewModelScope.launch {
+            val peer = chatDao.getPeer(peerAddress) ?: return@launch
+            val pubKey = peer.publicKeyBase64.ifBlank { p2pManager.getPeerPublicKey(peerAddress).orEmpty() }
+            if (pubKey.isBlank()) {
+                _uiMessageEvent.tryEmit("Exchange encryption keys first before verifying.")
+                return@launch
+            }
+            val nextVerified = !peer.isKeyVerified
+            chatDao.updatePeerPublicKey(peerAddress, pubKey, nextVerified)
+            if (nextVerified) {
+                p2pManager.registerPeerPublicKey(peerAddress, pubKey, isPinned = true)
+                _uiMessageEvent.tryEmit("Peer encryption key pinned & verified.")
+            } else {
+                _uiMessageEvent.tryEmit("Peer key verification badge cleared.")
+            }
+        }
+    }
+
+    fun setAlwaysOnMeshEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAlwaysOnMeshEnabled(enabled)
+        }
+        if (enabled) {
+            try {
+                com.example.network.P2PMeshForegroundService.start(
+                    getApplication(),
+                    _uiState.value.myName,
+                    _uiState.value.localIp
+                )
+                _uiMessageEvent.tryEmit("Always-On Mesh Service started.")
+            } catch (e: Exception) {
+                _uiMessageEvent.tryEmit("Could not start Mesh Service: ${e.message}")
+            }
+        } else {
+            com.example.network.P2PMeshForegroundService.stop(getApplication())
+            _uiMessageEvent.tryEmit("Always-On Mesh Service stopped.")
+        }
+    }
+
+    fun openAttachmentFile(context: Context, filePath: String, mimeType: String) {
+        p2pManager.fileTransferManager.openAttachmentWithSystemChooser(context, filePath, mimeType)
+    }
+
+    fun decodeAttachmentThumbnail(filePath: String): android.graphics.Bitmap? {
+        return p2pManager.fileTransferManager.decodeImageThumbnail(filePath)
+    }
+
     fun updateNickname(newName: String) {
         if (newName.isNotBlank()) {
             val trimmed = newName.trim()
@@ -433,6 +686,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             kotlinx.coroutines.delay(600)
             _isMessageHistoryLoading.value = false
         }
+        activeChatbotJob?.cancel()
+        _isChatbotStreaming.value = false
+        _chatbotMessages.value = chatbotHistoryStore.getHistory(address ?: "GLOBAL")
+
         viewModelScope.launch {
             val peer = if (address != null) chatDao.getPeer(address) else null
             _uiState.value = _uiState.value.copy(
@@ -574,13 +831,31 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         p2pManager.broadcastPresence(_uiState.value.myName)
     }
 
-    fun addManualPeer(address: String, name: String) {
+    fun addManualPeer(address: String, name: String, publicKeyBase64: String? = null) {
         viewModelScope.launch {
             if (address.isNotBlank()) {
-                val peerName = if (name.isBlank()) address else name
-                chatDao.insertPeer(ChatPeer(address = address.trim(), name = peerName.trim(), lastSeen = System.currentTimeMillis(), isConnected = true))
-                firebaseService.logPeerConnected(address.trim(), isManual = true)
-                selectPeer(address.trim(), peerName.trim())
+                val trimmedIp = address.trim()
+                val peerName = if (name.isBlank()) trimmedIp else name.trim()
+                val existing = chatDao.getPeer(trimmedIp)
+                val validPub = publicKeyBase64?.trim()?.takeIf { p2pManager.cryptoManager.isValidPublicKey(it) }
+                if (validPub != null) {
+                    p2pManager.registerPeerPublicKey(trimmedIp, validPub, isPinned = true)
+                }
+                chatDao.insertPeer(
+                    ChatPeer(
+                        address = trimmedIp,
+                        name = peerName,
+                        lastSeen = System.currentTimeMillis(),
+                        isConnected = true,
+                        isBlocked = existing?.isBlocked ?: false,
+                        isArchived = false,
+                        latencyMs = existing?.latencyMs ?: 0L,
+                        publicKeyBase64 = validPub ?: existing?.publicKeyBase64.orEmpty(),
+                        isKeyVerified = (validPub != null) || (existing?.isKeyVerified == true)
+                    )
+                )
+                firebaseService.logPeerConnected(trimmedIp, isManual = true)
+                selectPeer(trimmedIp, peerName)
             }
         }
     }
@@ -602,12 +877,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 isScheduled = false
             )
 
+            val msgTimestamp = System.currentTimeMillis()
             if (targetIp == "GROUP") {
                 val outgoingMsg = ChatMessage(
                     peerAddress = "GROUP",
                     senderName = myName,
                     text = text.trim(),
-                    timestamp = System.currentTimeMillis(),
+                    timestamp = msgTimestamp,
                     isOutgoing = true,
                     status = "DELIVERED",
                     attachmentType = attachmentType,
@@ -617,8 +893,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
                 val allPeers = chatDao.getAllPeersList()
                 for (peer in allPeers) {
-                    if (!peer.isBlocked && peer.address != "GROUP" && peer.address != "127.0.0.2") {
-                        p2pManager.sendMessage(peer.address, text.trim(), myName, attachmentType, attachmentData)
+                    if (!peer.isBlocked && peer.address != "GROUP") {
+                        p2pManager.sendMessage(
+                            targetIp = peer.address,
+                            text = text.trim(),
+                            myName = myName,
+                            attachmentType = attachmentType,
+                            attachmentData = attachmentData,
+                            messageTimestamp = msgTimestamp
+                        )
                     }
                 }
                 return@launch
@@ -633,7 +916,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 peerAddress = targetIp,
                 senderName = myName,
                 text = text.trim(),
-                timestamp = System.currentTimeMillis(),
+                timestamp = msgTimestamp,
                 isOutgoing = true,
                 status = "SENT",
                 attachmentType = attachmentType,
@@ -641,14 +924,73 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             )
             val insertedId = chatDao.insertMessage(outgoingMsg)
 
-            if (targetIp == "127.0.0.2") {
-                simulateBotReply(if (text.isBlank()) "Sent $attachmentType attachment" else text.trim())
-                return@launch
-            }
-
-            val success = p2pManager.sendMessage(targetIp, text.trim(), myName, attachmentType, attachmentData)
+            val success = p2pManager.sendMessage(
+                targetIp = targetIp,
+                text = text.trim(),
+                myName = myName,
+                attachmentType = attachmentType,
+                attachmentData = attachmentData,
+                messageTimestamp = msgTimestamp
+            )
             val updatedStatus = if (success) "DELIVERED" else "FAILED"
             chatDao.updateMessageStatus(insertedId, updatedStatus)
+            if (!success) {
+                _uiMessageEvent.tryEmit("Peer unreachable. Tap the failed message to retry.")
+            }
+        }
+    }
+
+    fun retryFailedMessage(message: ChatMessage) {
+        viewModelScope.launch {
+            chatDao.updateMessageStatus(message.id, "SENT")
+            val success = tryStreamedRetryIfApplicable(message) ?: p2pManager.sendMessage(
+                targetIp = message.peerAddress,
+                text = message.text,
+                myName = _uiState.value.myName,
+                attachmentType = message.attachmentType,
+                attachmentData = message.attachmentData,
+                messageTimestamp = message.timestamp
+            )
+            chatDao.updateMessageStatus(message.id, if (success) "DELIVERED" else "FAILED")
+            if (success) {
+                _uiMessageEvent.tryEmit("Message delivered.")
+            } else {
+                _uiMessageEvent.tryEmit("Retry failed. Check that the peer is online on the same Wi-Fi.")
+            }
+        }
+    }
+
+    private suspend fun tryStreamedRetryIfApplicable(message: ChatMessage): Boolean? {
+        if (message.attachmentType == "NONE" || !message.attachmentData.trim().startsWith("{")) return null
+        return try {
+            val meta = org.json.JSONObject(message.attachmentData)
+            val filePath = meta.optString("filePath", "")
+            if (filePath.isBlank()) return null
+            val safeFile = p2pManager.fileTransferManager.resolveSafeAttachmentFile(filePath) ?: return false
+            val prepared = com.example.network.PreparedLocalAttachment(
+                file = safeFile,
+                fileName = meta.optString("fileName", safeFile.name),
+                mimeType = meta.optString("mimeType", "application/octet-stream"),
+                fileSizeBytes = meta.optLong("fileSizeBytes", safeFile.length()),
+                fileSizeFormatted = meta.optString("fileSize", com.example.network.FileTransferManager.formatBytes(safeFile.length())),
+                sha256 = meta.optString("sha256", ""),
+                attachmentType = message.attachmentType,
+                metadataJson = message.attachmentData
+            )
+            p2pManager.sendStreamedFile(
+                targetIp = message.peerAddress,
+                myName = _uiState.value.myName,
+                attachment = prepared,
+                messageTimestamp = message.timestamp
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun deleteMessage(messageId: Long) {
+        viewModelScope.launch {
+            chatDao.deleteMessage(messageId)
         }
     }
 
@@ -656,139 +998,58 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value = _uiState.value.copy(searchQuery = query)
     }
 
+    fun setSearchActive(active: Boolean) {
+        _uiState.value = _uiState.value.copy(
+            isSearchActive = active,
+            searchQuery = if (!active) "" else _uiState.value.searchQuery
+        )
+    }
+
     fun toggleSearch() {
-        val active = !_uiState.value.isSearchActive
-        _uiState.value = _uiState.value.copy(isSearchActive = active, searchQuery = if (!active) "" else _uiState.value.searchQuery)
-    }
-
-    private fun simulateBotReply(userText: String) {
-        viewModelScope.launch {
-            kotlinx.coroutines.delay(1000)
-            val botReplies = listOf(
-                "Hello! Received your message: '$userText'. P2P connection is secure and working!",
-                "That's awesome! How can I help you on this peer-to-peer network?",
-                "Connection stable over local socket. Standing by for more chat!",
-                "Got it! Decentralized chat is super fast and private."
-            )
-            val replyText = botReplies.random()
-            val botMsg = ChatMessage(
-                peerAddress = "127.0.0.2",
-                senderName = "Peer Bot",
-                text = replyText,
-                timestamp = System.currentTimeMillis(),
-                isOutgoing = false,
-                status = "DELIVERED"
-            )
-            chatDao.insertMessage(botMsg)
-        }
-    }
-
-    fun startSimulationChat() {
-        viewModelScope.launch {
-            val botIp = "127.0.0.2"
-            val botName = "Peer Bot (Simulation)"
-            chatDao.insertPeer(ChatPeer(address = botIp, name = botName, lastSeen = System.currentTimeMillis(), isConnected = true, latencyMs = 4L))
-            selectPeer(botIp, botName)
-        }
+        setSearchActive(!_uiState.value.isSearchActive)
     }
 
     fun sendTypingSignal(isTyping: Boolean) {
-        val selectedAddress = _uiState.value.selectedPeerAddress ?: return
+        if (_uiState.value.selectedPeerAddress == null) return
         p2pManager.broadcastTyping(_uiState.value.myName, isTyping)
-        if (selectedAddress == "127.0.0.2") {
-            viewModelScope.launch {
-                if (isTyping) {
-                    _uiState.value = _uiState.value.copy(isPeerTyping = true)
-                } else {
-                    kotlinx.coroutines.delay(1000)
-                    _uiState.value = _uiState.value.copy(isPeerTyping = false)
-                }
-            }
-        }
     }
 
     fun sendAttachmentFromUri(context: Context, uri: android.net.Uri, isImage: Boolean) {
+        val targetIp = _uiState.value.selectedPeerAddress ?: return
         viewModelScope.launch {
             try {
-                var fileName = "file_${System.currentTimeMillis()}"
-                var fileSizeFormatted = "Unknown size"
-                var mimeType = if (isImage) "image/png" else "application/octet-stream"
+                val maxMb = maxAttachmentSizeMb.value.coerceIn(5L, 50L)
+                val maxBytes = maxMb * 1024L * 1024L
 
-                val cursor = context.contentResolver.query(uri, null, null, null, null)
-                cursor?.use {
-                    if (it.moveToFirst()) {
-                        val nameIndex = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                        val sizeIndex = it.getColumnIndex(android.provider.OpenableColumns.SIZE)
-                        if (nameIndex != -1) {
-                            val name = it.getString(nameIndex)
-                            if (!name.isNullOrBlank()) fileName = name
-                        }
-                        if (sizeIndex != -1) {
-                            val sizeBytes = it.getLong(sizeIndex)
-                            fileSizeFormatted = when {
-                                sizeBytes < 1024 -> "$sizeBytes B"
-                                sizeBytes < 1024 * 1024 -> "${sizeBytes / 1024} KB"
-                                else -> String.format("%.1f MB", sizeBytes / (1024f * 1024f))
-                            }
-                        }
-                    }
-                }
-
-                val typeFromResolver = context.contentResolver.getType(uri)
-                if (!typeFromResolver.isNullOrBlank()) {
-                    mimeType = typeFromResolver
-                }
-
-                val inputStream = context.contentResolver.openInputStream(uri)
-                val bytes = inputStream?.use { it.readBytes() } ?: byteArrayOf()
-                val base64Data = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-
-                val metaJson = org.json.JSONObject().apply {
-                    put("fileName", fileName)
-                    put("fileSize", fileSizeFormatted)
-                    put("mimeType", mimeType)
-                    put("base64", base64Data)
-                }.toString()
-
-                val attType = if (isImage || mimeType.startsWith("image/")) "IMAGE" else "DOCUMENT"
-                firebaseService.logFileShared(
-                    fileName = fileName,
-                    fileSizeBytes = bytes.size.toLong(),
-                    mimeType = mimeType,
-                    isSuccess = true,
-                    transferMode = "P2P_DIRECT"
+                val prepared = p2pManager.fileTransferManager.prepareAttachmentFromUri(
+                    uri = uri,
+                    isImageHint = isImage,
+                    maxBytes = maxBytes
                 )
-                sendAttachment(text = "", attachmentType = attType, attachmentData = metaJson)
+                if (prepared == null) {
+                    _uiMessageEvent.tryEmit("Attachment is empty or exceeds the $maxMb MB streamed transfer limit.")
+                    return@launch
+                }
+
+                sendPreparedAttachment(targetIp, prepared)
             } catch (e: Exception) {
                 android.util.Log.e("ChatViewModel", "Error processing attachment Uri", e)
                 com.example.util.P2PExceptionHandler.recordGeneralException(e, "ATTACHMENT_PROCESSING")
+                _uiMessageEvent.tryEmit("Could not read selected attachment.")
             }
         }
     }
 
     fun sendImageBitmap(bitmap: android.graphics.Bitmap) {
+        val targetIp = _uiState.value.selectedPeerAddress ?: return
         viewModelScope.launch {
             try {
-                val outputStream = java.io.ByteArrayOutputStream()
-                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, outputStream)
-                val bytes = outputStream.toByteArray()
-                val base64Data = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-                val fileName = "camera_${System.currentTimeMillis()}.jpg"
-                val fileSizeFormatted = String.format("%.1f KB", bytes.size / 1024f)
-                val metaJson = org.json.JSONObject().apply {
-                    put("fileName", fileName)
-                    put("fileSize", fileSizeFormatted)
-                    put("mimeType", "image/jpeg")
-                    put("base64", base64Data)
-                }.toString()
-                firebaseService.logFileShared(
-                    fileName = fileName,
-                    fileSizeBytes = bytes.size.toLong(),
-                    mimeType = "image/jpeg",
-                    isSuccess = true,
-                    transferMode = "P2P_DIRECT"
-                )
-                sendAttachment(text = "", attachmentType = "IMAGE", attachmentData = metaJson)
+                val prepared = p2pManager.fileTransferManager.prepareAttachmentFromBitmap(bitmap)
+                if (prepared == null) {
+                    _uiMessageEvent.tryEmit("Could not save captured photo.")
+                    return@launch
+                }
+                sendPreparedAttachment(targetIp, prepared)
             } catch (e: Exception) {
                 android.util.Log.e("ChatViewModel", "Error sending camera bitmap", e)
                 com.example.util.P2PExceptionHandler.recordGeneralException(e, "CAMERA_ATTACHMENT")
@@ -796,12 +1057,76 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun sendPreparedAttachment(
+        targetIp: String,
+        prepared: com.example.network.PreparedLocalAttachment
+    ) {
+        val myName = _uiState.value.myName
+        val msgTimestamp = System.currentTimeMillis()
+
+        firebaseService.logFileShared(
+            fileName = prepared.fileName,
+            fileSizeBytes = prepared.fileSizeBytes,
+            mimeType = prepared.mimeType,
+            isSuccess = true,
+            transferMode = "P2P_BINARY_STREAM_E2EE"
+        )
+
+        if (targetIp == "GROUP") {
+            val outgoingMsg = ChatMessage(
+                peerAddress = "GROUP",
+                senderName = myName,
+                text = "",
+                timestamp = msgTimestamp,
+                isOutgoing = true,
+                status = "DELIVERED",
+                attachmentType = prepared.attachmentType,
+                attachmentData = prepared.metadataJson
+            )
+            chatDao.insertMessage(outgoingMsg)
+            val allPeers = chatDao.getAllPeersList()
+            for (peer in allPeers) {
+                if (!peer.isBlocked && peer.address != "GROUP") {
+                    p2pManager.sendStreamedFile(peer.address, myName, prepared, msgTimestamp)
+                }
+            }
+            return
+        }
+
+        val peer = chatDao.getPeer(targetIp)
+        if (peer?.isBlocked == true) return
+
+        val outgoingMsg = ChatMessage(
+            peerAddress = targetIp,
+            senderName = myName,
+            text = "",
+            timestamp = msgTimestamp,
+            isOutgoing = true,
+            status = "SENT",
+            attachmentType = prepared.attachmentType,
+            attachmentData = prepared.metadataJson
+        )
+        val insertedId = chatDao.insertMessage(outgoingMsg)
+
+        val success = p2pManager.sendStreamedFile(
+            targetIp = targetIp,
+            myName = myName,
+            attachment = prepared,
+            messageTimestamp = msgTimestamp
+        )
+        chatDao.updateMessageStatus(insertedId, if (success) "DELIVERED" else "FAILED")
+        if (!success) {
+            _uiMessageEvent.tryEmit("File stream failed. Tap the message to retry.")
+        }
+    }
+
     fun reconnectPeer(address: String) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(activePeerConnectionState = "RECONNECTING")
             kotlinx.coroutines.delay(600)
-            val peerName = _uiState.value.selectedPeerName ?: address
-            val latency = if (address == "127.0.0.2") 4L else p2pManager.pingPeer(address)
+            val existing = chatDao.getPeer(address)
+            val peerName = existing?.name ?: _uiState.value.selectedPeerName ?: address
+            val latency = p2pManager.pingPeer(address)
             val isConnected = latency >= 0
             val presenceState = if (isConnected) "ONLINE" else "OFFLINE"
             chatDao.insertPeer(
@@ -811,9 +1136,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     lastSeen = System.currentTimeMillis(),
                     isConnected = isConnected,
                     presenceState = presenceState,
-                    latencyMs = if (latency >= 0) latency else 0L
+                    isBlocked = existing?.isBlocked ?: false,
+                    isArchived = existing?.isArchived ?: false,
+                    latencyMs = if (latency >= 0) latency else (existing?.latencyMs ?: 0L),
+                    publicKeyBase64 = existing?.publicKeyBase64?.ifBlank { p2pManager.getPeerPublicKey(address).orEmpty() }
+                        ?: p2pManager.getPeerPublicKey(address).orEmpty(),
+                    isKeyVerified = existing?.isKeyVerified ?: false
                 )
             )
+            if (isConnected && address != "GROUP") {
+                p2pManager.exchangeKeyWithPeer(address)
+            }
             _uiState.value = _uiState.value.copy(
                 activePeerConnectionState = if (isConnected) "CONNECTED" else "OFFLINE"
             )
@@ -865,27 +1198,39 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
         for (msg in pending) {
             val peerAddress = msg.peerAddress
-            if (peerAddress == "127.0.0.2") {
-                chatDao.updateMessageStatusAndTimestamp(msg.id, "DELIVERED", System.currentTimeMillis())
-                simulateBotReply("Received scheduled message: '${msg.text}'")
-            } else if (peerAddress == "GROUP") {
+            val sendTimestamp = System.currentTimeMillis()
+            if (peerAddress == "GROUP") {
                 val allPeers = chatDao.getAllPeersList()
                 var anySent = false
                 for (peer in allPeers) {
-                    if (!peer.isBlocked && peer.address != "GROUP" && peer.address != "127.0.0.2") {
-                        val ok = p2pManager.sendMessage(peer.address, msg.text, myName, msg.attachmentType, msg.attachmentData)
+                    if (!peer.isBlocked && peer.address != "GROUP") {
+                        val ok = p2pManager.sendMessage(
+                            targetIp = peer.address,
+                            text = msg.text,
+                            myName = myName,
+                            attachmentType = msg.attachmentType,
+                            attachmentData = msg.attachmentData,
+                            messageTimestamp = sendTimestamp
+                        )
                         if (ok) anySent = true
                     }
                 }
-                chatDao.updateMessageStatusAndTimestamp(msg.id, if (anySent) "DELIVERED" else "SENT", System.currentTimeMillis())
+                chatDao.updateMessageStatusAndTimestamp(msg.id, if (anySent) "DELIVERED" else "SENT", sendTimestamp)
             } else {
                 // Check if peer is reachable
                 val peer = chatDao.getPeer(peerAddress)
                 val isDiscovered = p2pManager.discoveredPeers.value.containsKey(peerAddress)
                 if (peer?.isConnected == true || isDiscovered) {
-                    val success = p2pManager.sendMessage(peerAddress, msg.text, myName, msg.attachmentType, msg.attachmentData)
+                    val success = p2pManager.sendMessage(
+                        targetIp = peerAddress,
+                        text = msg.text,
+                        myName = myName,
+                        attachmentType = msg.attachmentType,
+                        attachmentData = msg.attachmentData,
+                        messageTimestamp = sendTimestamp
+                    )
                     if (success) {
-                        chatDao.updateMessageStatusAndTimestamp(msg.id, "DELIVERED", System.currentTimeMillis())
+                        chatDao.updateMessageStatusAndTimestamp(msg.id, "DELIVERED", sendTimestamp)
                     }
                 }
             }
@@ -1127,14 +1472,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         firebaseService.updateRemoteAccentColor(colorHex)
     }
 
-    fun triggerTestSocketError(targetIp: String = "192.168.1.254") {
-        com.example.util.P2PExceptionHandler.triggerTestSocketError(targetIp)
-    }
-
-    fun triggerTestBackgroundSyncError() {
-        com.example.util.P2PExceptionHandler.triggerTestBackgroundSyncError()
-    }
-
     fun clearDiagnosticLogs() {
         com.example.util.P2PExceptionHandler.clearDiagnosticLogs()
     }
@@ -1142,18 +1479,41 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val bleFallbackStatus: StateFlow<String> = p2pManager.bleFallbackStatus
     val blePeers: StateFlow<Map<String, com.example.network.BleDiscoveredPeer>> = p2pManager.blePeers
 
-    fun connectToPeerFromQrScan(ip: String, name: String) {
+    fun connectToPeerFromQrScan(ip: String, name: String, publicKeyBase64: String? = null) {
         viewModelScope.launch {
-            p2pManager.registerDiscoveredPeer(ip, name, "QR_HANDSHAKE")
-            val pingMs = p2pManager.pingPeer(ip)
+            val trimmedIp = ip.trim()
+            val cleanName = name.trim().ifBlank { trimmedIp }
+            val existing = chatDao.getPeer(trimmedIp)
+            val validPub = publicKeyBase64?.trim()?.takeIf { p2pManager.cryptoManager.isValidPublicKey(it) }
+            if (validPub != null) {
+                p2pManager.registerPeerPublicKey(trimmedIp, validPub, isPinned = true)
+            }
+            p2pManager.registerDiscoveredPeer(trimmedIp, cleanName, "QR_HANDSHAKE")
+            chatDao.insertPeer(
+                ChatPeer(
+                    address = trimmedIp,
+                    name = cleanName,
+                    lastSeen = System.currentTimeMillis(),
+                    isConnected = true,
+                    isBlocked = existing?.isBlocked ?: false,
+                    isArchived = false,
+                    latencyMs = existing?.latencyMs ?: 0L,
+                    publicKeyBase64 = validPub ?: existing?.publicKeyBase64.orEmpty(),
+                    isKeyVerified = (validPub != null) || (existing?.isKeyVerified == true)
+                )
+            )
+            val pingMs = p2pManager.pingPeer(trimmedIp)
             if (pingMs >= 0) {
+                if (validPub == null) {
+                    p2pManager.exchangeKeyWithPeer(trimmedIp)
+                }
                 p2pManager.sendMessage(
-                    targetIp = ip,
+                    targetIp = trimmedIp,
                     myName = _uiState.value.myName,
-                    text = "🤝 Secure P2P Handshake established via QR Scan!"
+                    text = "🤝 E2EE P2P Handshake established via QR pairing!"
                 )
             }
-            selectPeer(ip, name)
+            selectPeer(trimmedIp, cleanName)
         }
     }
     fun triggerDiscoveryRefresh() {
@@ -1171,10 +1531,556 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // =========================================================================
+    // Resilient 3-Tier AI Copilot, Quota Ledger & On-Device Fallback Actions
+    // =========================================================================
+
+    fun onAuthSessionChanged() {
+        quotaManager.refreshAuthAndCloudListener()
+        val snap = quotaManager.snapshot.value
+        if (snap.isSignedIn) {
+            _aiState.value = _aiState.value.copy(showRecoveryCard = false)
+            _uiMessageEvent.tryEmit("Signed in · ${com.example.ai.AiModelConfig.SIGNED_IN_STARTER_MONTHLY_ALLOWANCE}/mo Starter Tier & Cloud Sync unlocked.")
+        }
+    }
+
+    fun signOutGoogleSession(credentialManager: androidx.credentials.CredentialManager) {
+        com.example.ai.signOutGoogleAccount(
+            credentialManager = credentialManager,
+            scope = viewModelScope,
+            beforeFirebaseSignOut = { quotaManager.detachCloudListener() },
+            onSignOutComplete = {
+                quotaManager.refreshAuthAndCloudListener()
+                _uiMessageEvent.tryEmit("Signed out. Switched to Guest mode (${com.example.ai.AiModelConfig.GUEST_MONTHLY_ALLOWANCE}/mo).")
+            }
+        )
+    }
+
+    fun toggleEcoLiteMode(enabled: Boolean) {
+        viewModelScope.launch {
+            quotaManager.toggleEcoLiteMode(enabled)
+            _aiState.value = _aiState.value.copy(showSoftNudgeBanner = false)
+            _uiMessageEvent.tryEmit(if (enabled) "Eco Lite AI Mode enabled" else "Standard Flash AI restored")
+        }
+    }
+
+    fun claimMonthlyGraceCredits() {
+        viewModelScope.launch {
+            quotaManager.claimMonthlyGraceCredits()
+                .onSuccess { granted ->
+                    _aiState.value = _aiState.value.copy(
+                        showRecoveryCard = false,
+                        recoveryReason = com.example.ai.RecoveryReason.NONE
+                    )
+                    _uiMessageEvent.tryEmit("+$granted Free Grace Credits added for this month!")
+                }
+                .onFailure { err ->
+                    _uiMessageEvent.tryEmit(err.message ?: "Already claimed this month.")
+                }
+        }
+    }
+
+    fun resetMonthlyQuotaCounts(force: Boolean = false) {
+        viewModelScope.launch {
+            val reset = quotaManager.resetMonthlyPeriodIfNeeded(forceReset = force)
+            if (reset) {
+                _aiState.value = _aiState.value.copy(
+                    showRecoveryCard = false,
+                    showSoftNudgeBanner = false,
+                    recoveryReason = com.example.ai.RecoveryReason.NONE
+                )
+                _uiMessageEvent.tryEmit("Monthly AI quota reset for ${quotaManager.snapshot.value.dateIso}.")
+            }
+        }
+    }
+
+    fun getMaskedByokHint(): String = byokKeyStore.getMaskedKeyHint()
+
+    fun saveByokApiKey(rawKey: String): Boolean {
+        val ok = byokKeyStore.saveApiKey(rawKey)
+        quotaManager.refreshByokFlag()
+        if (ok) {
+            _aiState.value = _aiState.value.copy(showRecoveryCard = false, showSoftNudgeBanner = false)
+            _uiMessageEvent.tryEmit("Personal Gemini API key saved in Android Keystore.")
+        } else {
+            _uiMessageEvent.tryEmit("Invalid API key format.")
+        }
+        return ok
+    }
+
+    fun clearByokApiKey() {
+        byokKeyStore.clearApiKey()
+        quotaManager.refreshByokFlag()
+        _uiMessageEvent.tryEmit("Personal BYOK key removed.")
+    }
+
+    fun summarizeCurrentThread(forceEconomyLite: Boolean = false) {
+        val peerAddress = _uiState.value.selectedPeerAddress ?: return
+        val peerName = _uiState.value.selectedPeerName ?: peerAddress
+        viewModelScope.launch {
+            _aiState.value = _aiState.value.copy(
+                isBusy = true,
+                activeTaskLabel = "Summarizing thread...",
+                lastFailedAction = "SUMMARY"
+            )
+            val msgs = chatDao.getMessagesForPeer(peerAddress).first()
+            val result = aiRouter.summarizeThread(msgs, peerName, forceEconomyLite)
+            _aiState.value = _aiState.value.copy(
+                isBusy = false,
+                activeTaskLabel = "",
+                latestInsightTitle = "Thread Catch-Up · $peerName",
+                latestInsightBody = result.data,
+                latestTierUsed = result.tierUsed,
+                latestStatusNotice = result.statusNotice,
+                showSoftNudgeBanner = result.softNudgeActive,
+                showRecoveryCard = result.recoveryReason != com.example.ai.RecoveryReason.NONE,
+                recoveryReason = result.recoveryReason
+            )
+        }
+    }
+
+    fun translateMessageText(
+        text: String,
+        targetLanguageLabel: String,
+        forceEconomyLite: Boolean = false
+    ) {
+        if (text.isBlank()) return
+        lastTranslateInput = text to targetLanguageLabel
+        viewModelScope.launch {
+            _aiState.value = _aiState.value.copy(
+                isBusy = true,
+                activeTaskLabel = "Translating...",
+                lastFailedAction = "TRANSLATE"
+            )
+            val result = aiRouter.translateMessage(text, targetLanguageLabel, forceEconomyLite)
+            _aiState.value = _aiState.value.copy(
+                isBusy = false,
+                activeTaskLabel = "",
+                latestInsightTitle = "Translation ($targetLanguageLabel)",
+                latestInsightBody = result.data,
+                latestTierUsed = result.tierUsed,
+                latestStatusNotice = result.statusNotice,
+                showSoftNudgeBanner = result.softNudgeActive,
+                showRecoveryCard = result.recoveryReason != com.example.ai.RecoveryReason.NONE,
+                recoveryReason = result.recoveryReason
+            )
+        }
+    }
+
+    fun analyzePhotoFromUri(context: Context, uri: android.net.Uri, question: String = "") {
+        viewModelScope.launch {
+            val bitmap = withContext(Dispatchers.IO) {
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        android.graphics.BitmapFactory.decodeStream(stream)
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.e("ChatViewModel", "Failed to decode photo for AI Vision Check", e)
+                    null
+                }
+            }
+            if (bitmap == null) {
+                _uiMessageEvent.tryEmit("Could not read selected photo.")
+                return@launch
+            }
+            lastVisionBitmap = bitmap
+            runVisionAnalysisBitmap(bitmap, question, forceEconomyLite = false)
+        }
+    }
+
+    private suspend fun runVisionAnalysisBitmap(
+        bitmap: android.graphics.Bitmap,
+        question: String,
+        forceEconomyLite: Boolean
+    ) {
+        _aiState.value = _aiState.value.copy(
+            isBusy = true,
+            activeTaskLabel = "Checking photo...",
+            lastFailedAction = "VISION"
+        )
+        val result = aiRouter.analyzePhoto(bitmap, question, forceEconomyLite)
+        _aiState.value = _aiState.value.copy(
+            isBusy = false,
+            activeTaskLabel = "",
+            latestInsightTitle = "Photo Vision Check",
+            latestInsightBody = result.data,
+            latestTierUsed = result.tierUsed,
+            latestStatusNotice = result.statusNotice,
+            showSoftNudgeBanner = result.softNudgeActive,
+            showRecoveryCard = result.recoveryReason != com.example.ai.RecoveryReason.NONE,
+            recoveryReason = result.recoveryReason
+        )
+    }
+
+    fun startSpeechDictation(onTranscriptReady: (String) -> Unit) {
+        _aiState.value = _aiState.value.copy(isDictating = true, liveDictationText = "")
+        speechHelper.startListening(
+            onPartial = { partial ->
+                _aiState.value = _aiState.value.copy(liveDictationText = partial)
+            },
+            onFinal = { finalText ->
+                _aiState.value = _aiState.value.copy(isDictating = false, liveDictationText = finalText)
+                val peerAddress = _uiState.value.selectedPeerAddress ?: "LOCAL"
+                if (quotaManager.snapshot.value.isExhausted) {
+                    pendingAudioMemoStore.addMemo(peerAddress, "dictation_${System.currentTimeMillis()}", finalText)
+                    onTranscriptReady(com.example.ai.LocalReflexEngine.buildAudioCleanupDraft(finalText))
+                    _aiState.value = _aiState.value.copy(
+                        showRecoveryCard = true,
+                        recoveryReason = com.example.ai.RecoveryReason.QUOTA_EXHAUSTED,
+                        latestStatusNotice = "Raw transcript drafted locally & saved to Pending Memos"
+                    )
+                } else {
+                    viewModelScope.launch {
+                        _aiState.value = _aiState.value.copy(
+                            isBusy = true,
+                            activeTaskLabel = "Polishing voice draft...",
+                            lastFailedAction = "AUDIO_CLEANUP"
+                        )
+                        val result = aiRouter.cleanupAudioTranscript(finalText)
+                        _aiState.value = _aiState.value.copy(
+                            isBusy = false,
+                            activeTaskLabel = "",
+                            latestStatusNotice = result.statusNotice,
+                            showSoftNudgeBanner = result.softNudgeActive,
+                            showRecoveryCard = result.recoveryReason != com.example.ai.RecoveryReason.NONE,
+                            recoveryReason = result.recoveryReason
+                        )
+                        onTranscriptReady(result.data)
+                    }
+                }
+            },
+            onError = { errMsg ->
+                _aiState.value = _aiState.value.copy(isDictating = false)
+                _uiMessageEvent.tryEmit(errMsg)
+            }
+        )
+    }
+
+    fun stopSpeechDictation() {
+        speechHelper.stopListening()
+        _aiState.value = _aiState.value.copy(isDictating = false)
+    }
+
+    fun processPendingAudioMemo(memo: com.example.ai.PendingAudioMemo) {
+        viewModelScope.launch {
+            _aiState.value = _aiState.value.copy(isBusy = true, activeTaskLabel = "Polishing saved memo...")
+            val result = aiRouter.cleanupAudioTranscript(memo.rawTranscript)
+            if (result.tierUsed != com.example.ai.AiCapabilityTier.TIER_3_LOCAL_FALLBACK) {
+                pendingAudioMemoStore.removeMemo(memo.id)
+            }
+            _aiState.value = _aiState.value.copy(
+                isBusy = false,
+                activeTaskLabel = "",
+                latestInsightTitle = "Polished Voice Memo",
+                latestInsightBody = result.data,
+                latestTierUsed = result.tierUsed,
+                latestStatusNotice = result.statusNotice,
+                showRecoveryCard = result.recoveryReason != com.example.ai.RecoveryReason.NONE,
+                recoveryReason = result.recoveryReason
+            )
+            _uiMessageEvent.tryEmit("Memo ready: ${result.data.take(60)}")
+        }
+    }
+
+    fun deletePendingAudioMemo(id: String) {
+        pendingAudioMemoStore.removeMemo(id)
+    }
+
+    fun craftPeerEmblem(seedPrompt: String, forceEconomyLite: Boolean = false) {
+        val cleanSeed = seedPrompt.trim().ifBlank { _uiState.value.selectedPeerName ?: _uiState.value.myName }
+        lastEmblemSeed = cleanSeed
+        viewModelScope.launch {
+            _aiState.value = _aiState.value.copy(
+                isBusy = true,
+                activeTaskLabel = "Crafting peer emblem...",
+                lastFailedAction = "EMBLEM"
+            )
+            val result = aiRouter.craftPeerEmblemSpec(
+                themePrompt = cleanSeed,
+                ownerName = _uiState.value.myName,
+                fingerprint = myShortFingerprint,
+                forceEconomyLite = forceEconomyLite
+            )
+            val bmp = withContext(Dispatchers.Default) {
+                com.example.ai.PeerEmblemCanvasGenerator.renderEmblemBitmap(result.data)
+            }
+            _aiState.value = _aiState.value.copy(
+                isBusy = false,
+                activeTaskLabel = "",
+                generatedEmblemSpec = result.data,
+                generatedEmblemBitmap = bmp,
+                showSoftNudgeBanner = result.softNudgeActive,
+                showRecoveryCard = result.recoveryReason != com.example.ai.RecoveryReason.NONE,
+                recoveryReason = result.recoveryReason
+            )
+        }
+    }
+
+    fun sendGeneratedEmblemToChat() {
+        val bmp = _aiState.value.generatedEmblemBitmap ?: return
+        sendImageBitmap(bmp)
+        _aiState.value = _aiState.value.copy(generatedEmblemBitmap = null, generatedEmblemSpec = null)
+        _uiMessageEvent.tryEmit("Peer Emblem shared to chat!")
+    }
+
+    fun clearGeneratedEmblemPreview() {
+        _aiState.value = _aiState.value.copy(generatedEmblemBitmap = null, generatedEmblemSpec = null)
+    }
+
+    fun sendChatbotMessage(prompt: String, forceEconomyLite: Boolean = false) {
+        val cleanPrompt = prompt.trim()
+        if (cleanPrompt.isBlank()) return
+
+        val threadKey = _uiState.value.selectedPeerAddress ?: "GLOBAL"
+        val peerName = _uiState.value.selectedPeerName ?: "Peer"
+        lastChatbotPrompt = cleanPrompt
+
+        activeChatbotJob?.cancel()
+
+        val priorHistory = _chatbotMessages.value.filter { !it.isStreaming && it.text.isNotBlank() }
+        val userTurn = com.example.ai.ChatbotTurn(
+            role = com.example.ai.ChatbotRole.USER,
+            text = cleanPrompt
+        )
+        val placeholderId = java.util.UUID.randomUUID().toString()
+        val streamingTurn = com.example.ai.ChatbotTurn(
+            id = placeholderId,
+            role = com.example.ai.ChatbotRole.MODEL,
+            text = "",
+            isStreaming = true
+        )
+
+        _chatbotMessages.value = priorHistory + userTurn + streamingTurn
+        _isChatbotStreaming.value = true
+        _aiState.value = _aiState.value.copy(lastFailedAction = "CHATBOT")
+
+        activeChatbotJob = viewModelScope.launch {
+            try {
+                val peerMessages = if (threadKey != "GLOBAL") {
+                    chatDao.getMessagesForPeer(threadKey).first()
+                } else {
+                    emptyList()
+                }
+                aiRouter.streamChatbotTurn(
+                    userMessage = cleanPrompt,
+                    chatbotHistory = priorHistory,
+                    peerMessages = peerMessages,
+                    peerName = peerName,
+                    localIp = _uiState.value.localIp,
+                    peerCount = activePeers.value.size,
+                    shortFingerprint = myShortFingerprint,
+                    forceEconomyLite = forceEconomyLite
+                ).collect { event ->
+                    when (event) {
+                        is com.example.ai.ChatbotStreamEvent.Delta -> {
+                            _chatbotMessages.value = _chatbotMessages.value.map { turn ->
+                                if (turn.id == placeholderId) {
+                                    turn.copy(
+                                        text = event.accumulatedText,
+                                        tierUsed = event.tierUsed,
+                                        isStreaming = true
+                                    )
+                                } else {
+                                    turn
+                                }
+                            }
+                        }
+
+                        is com.example.ai.ChatbotStreamEvent.Completed -> {
+                            val res = event.result
+                            val finalized = _chatbotMessages.value.map { turn ->
+                                if (turn.id == placeholderId) {
+                                    turn.copy(
+                                        text = res.data,
+                                        tierUsed = res.tierUsed,
+                                        isStreaming = false,
+                                        fromCache = res.fromDedupCache,
+                                        statusNotice = res.statusNotice
+                                    )
+                                } else {
+                                    turn
+                                }
+                            }
+                            _chatbotMessages.value = finalized
+                            chatbotHistoryStore.saveHistory(threadKey, finalized)
+                            _aiState.value = _aiState.value.copy(
+                                showSoftNudgeBanner = res.softNudgeActive,
+                                showRecoveryCard = res.recoveryReason != com.example.ai.RecoveryReason.NONE,
+                                recoveryReason = res.recoveryReason,
+                                latestStatusNotice = res.statusNotice
+                            )
+                        }
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e("ChatViewModel", "Chatbot stream error", e)
+                val peerMessages = if (threadKey != "GLOBAL") {
+                    runCatching { chatDao.getMessagesForPeer(threadKey).first() }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                val fallback = localReflexFallback(
+                    userInput = cleanPrompt,
+                    failureReason = e.localizedMessage ?: "Cloud error",
+                    peerMessages = peerMessages
+                )
+                val finalized = _chatbotMessages.value.map { turn ->
+                    if (turn.id == placeholderId) {
+                        turn.copy(
+                            text = fallback,
+                            tierUsed = com.example.ai.AiCapabilityTier.TIER_3_LOCAL_FALLBACK,
+                            isStreaming = false,
+                            statusNotice = "Switched to Local Reflex Fallback (${e.localizedMessage ?: "error"})"
+                        )
+                    } else {
+                        turn
+                    }
+                }
+                _chatbotMessages.value = finalized
+                chatbotHistoryStore.saveHistory(threadKey, finalized)
+            } finally {
+                _isChatbotStreaming.value = false
+            }
+        }
+    }
+
+    /**
+     * Deterministic local 'reflex' fallback returning echo/repeating or live status updates
+     * when cloud AI quota is exhausted or an API/network error occurs.
+     */
+    fun localReflexFallback(
+        userInput: String,
+        failureReason: String? = null,
+        peerMessages: List<ChatMessage> = emptyList()
+    ): String {
+        val peerName = _uiState.value.selectedPeerName ?: "Peer"
+        val history = _chatbotMessages.value.filter { !it.isStreaming && it.text.isNotBlank() }
+        return com.example.ai.LocalReflexEngine.reflexFallback(
+            userText = userInput,
+            chatbotHistory = history,
+            peerMessages = peerMessages,
+            peerName = peerName,
+            localIp = _uiState.value.localIp,
+            peerCount = activePeers.value.size,
+            shortFingerprint = myShortFingerprint,
+            failureReason = failureReason
+        )
+    }
+
+    fun clearChatbotHistory() {
+        activeChatbotJob?.cancel()
+        _isChatbotStreaming.value = false
+        val threadKey = _uiState.value.selectedPeerAddress ?: "GLOBAL"
+        chatbotHistoryStore.clearHistory(threadKey)
+        _chatbotMessages.value = emptyList()
+        _uiMessageEvent.tryEmit("Gemini conversation history cleared.")
+    }
+
+    fun retryLastAiActionWithEcoLite() {
+        val last = _aiState.value.lastFailedAction
+        _aiState.value = _aiState.value.copy(showRecoveryCard = false)
+        when (last) {
+            "CHATBOT" -> lastChatbotPrompt?.let { sendChatbotMessage(it, forceEconomyLite = true) }
+            "SUMMARY" -> summarizeCurrentThread(forceEconomyLite = true)
+            "TRANSLATE" -> lastTranslateInput?.let { translateMessageText(it.first, it.second, forceEconomyLite = true) }
+            "VISION" -> lastVisionBitmap?.let { bmp ->
+                viewModelScope.launch { runVisionAnalysisBitmap(bmp, "", forceEconomyLite = true) }
+            }
+            "EMBLEM" -> craftPeerEmblem(lastEmblemSeed, forceEconomyLite = true)
+            else -> summarizeCurrentThread(forceEconomyLite = true)
+        }
+    }
+
+    fun useLocalFallbackForLastAction() {
+        val peerAddress = _uiState.value.selectedPeerAddress
+        val peerName = _uiState.value.selectedPeerName ?: "Peer"
+        val last = _aiState.value.lastFailedAction
+        _aiState.value = _aiState.value.copy(showRecoveryCard = false)
+        viewModelScope.launch {
+            val msgs = if (peerAddress != null) chatDao.getMessagesForPeer(peerAddress).first() else emptyList()
+            if (last == "CHATBOT" && !lastChatbotPrompt.isNullOrBlank()) {
+                val prompt = lastChatbotPrompt!!
+                val history = _chatbotMessages.value.filter { !it.isStreaming && it.text.isNotBlank() }
+                val fallback = localReflexFallback(
+                    userInput = prompt,
+                    failureReason = "Monthly quota exceeded",
+                    peerMessages = msgs
+                )
+                val updated = history + com.example.ai.ChatbotTurn(
+                    role = com.example.ai.ChatbotRole.MODEL,
+                    text = fallback,
+                    tierUsed = com.example.ai.AiCapabilityTier.TIER_3_LOCAL_FALLBACK,
+                    statusNotice = "Answered via Local Reflex Fallback (0 credits)"
+                )
+                _chatbotMessages.value = updated
+                chatbotHistoryStore.saveHistory(peerAddress ?: "GLOBAL", updated)
+            } else {
+                val body = com.example.ai.LocalReflexEngine.summarizeMessagesLocally(msgs, peerName)
+                _aiState.value = _aiState.value.copy(
+                    latestInsightTitle = "Local Catch-Up (0 Credits)",
+                    latestInsightBody = body,
+                    latestTierUsed = com.example.ai.AiCapabilityTier.TIER_3_LOCAL_FALLBACK,
+                    latestStatusNotice = "Offline zero-quota fallback used"
+                )
+            }
+        }
+    }
+
+    fun dismissAiInsight() {
+        _aiState.value = _aiState.value.copy(
+            latestInsightTitle = null,
+            latestInsightBody = null,
+            latestTierUsed = null,
+            latestStatusNotice = null
+        )
+    }
+
+    fun dismissRecoveryCard() {
+        _aiState.value = _aiState.value.copy(showRecoveryCard = false)
+    }
+
+    fun dismissSoftNudge() {
+        _aiState.value = _aiState.value.copy(showSoftNudgeBanner = false)
+    }
+
     override fun onCleared() {
         super.onCleared()
-        voiceRecorderManager.stopPlayback()
+        activeChatbotJob?.cancel()
+        quotaManager.detachCloudListener()
+        speechHelper.destroy()
+        connectivityMonitor.unregister()
+        voiceRecorderManager.release()
         audioNotifier.release()
         p2pManager.stop()
     }
 }
+
+data class ConversationalUiState(
+    val messages: List<com.example.ai.ChatbotTurn> = emptyList(),
+    val isStreaming: Boolean = false,
+    val activeTier: com.example.ai.AiCapabilityTier = com.example.ai.AiCapabilityTier.TIER_1_PRIMARY,
+    val remainingCredits: Int = com.example.ai.AiModelConfig.GUEST_MONTHLY_ALLOWANCE,
+    val monthlyLimit: Int = com.example.ai.AiModelConfig.GUEST_MONTHLY_ALLOWANCE,
+    val isQuotaExhausted: Boolean = false,
+    val isReflexFallbackActive: Boolean = false,
+    val lastStatusNotice: String? = null
+)
+
+data class AiAssistantUiState(
+    val isBusy: Boolean = false,
+    val activeTaskLabel: String = "",
+    val latestInsightTitle: String? = null,
+    val latestInsightBody: String? = null,
+    val latestTierUsed: com.example.ai.AiCapabilityTier? = null,
+    val latestStatusNotice: String? = null,
+    val showSoftNudgeBanner: Boolean = false,
+    val showRecoveryCard: Boolean = false,
+    val recoveryReason: com.example.ai.RecoveryReason = com.example.ai.RecoveryReason.NONE,
+    val lastFailedAction: String? = null,
+    val isDictating: Boolean = false,
+    val liveDictationText: String = "",
+    val generatedEmblemSpec: com.example.ai.PeerEmblemSpec? = null,
+    val generatedEmblemBitmap: android.graphics.Bitmap? = null
+)

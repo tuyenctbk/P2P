@@ -1,13 +1,14 @@
 package com.example.network
 
 import android.content.Context
-import android.net.wifi.WifiManager
+import android.util.Base64
 import android.util.Log
+import com.example.security.P2PCryptoManager
 import com.example.util.P2PExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -17,16 +18,21 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.io.PrintWriter
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.InputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 data class IncomingMessageEvent(
     val peerIp: String,
@@ -34,7 +40,8 @@ data class IncomingMessageEvent(
     val text: String,
     val timestamp: Long,
     val attachmentType: String = "NONE",
-    val attachmentData: String = ""
+    val attachmentData: String = "",
+    val isEncrypted: Boolean = false
 )
 
 data class StatusUpdateEvent(
@@ -58,23 +65,47 @@ data class PeerPresenceInfo(
     val batteryLevel: Int = 100
 )
 
-class P2PNetworkManager(private val context: Context) {
+class P2PNetworkManager(
+    private val context: Context,
+    private val startListeners: Boolean = true
+) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    private val _incomingMessages = MutableSharedFlow<IncomingMessageEvent>()
+    @Volatile
+    private var forcePowerSaver: Boolean = false
+
+    val cryptoManager = P2PCryptoManager(context)
+    val fileTransferManager = FileTransferManager(context, cryptoManager)
+    val nsdDiscoveryManager = NsdDiscoveryManager(context)
+
+    val transferProgress: StateFlow<Map<Long, Float>> = fileTransferManager.transferProgress
+    val nsdStatus: StateFlow<String> = nsdDiscoveryManager.nsdStatus
+
+    private val _incomingMessages = MutableSharedFlow<IncomingMessageEvent>(extraBufferCapacity = 32)
     val incomingMessages: SharedFlow<IncomingMessageEvent> = _incomingMessages.asSharedFlow()
 
-    private val _statusUpdates = MutableSharedFlow<StatusUpdateEvent>()
+    private val _statusUpdates = MutableSharedFlow<StatusUpdateEvent>(extraBufferCapacity = 16)
     val statusUpdates: SharedFlow<StatusUpdateEvent> = _statusUpdates.asSharedFlow()
 
-    private val _reactionEvents = MutableSharedFlow<ReactionEvent>()
+    private val _reactionEvents = MutableSharedFlow<ReactionEvent>(extraBufferCapacity = 16)
     val reactionEvents: SharedFlow<ReactionEvent> = _reactionEvents.asSharedFlow()
+
+    private val _keyDiscoveredEvents = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 16)
+    val keyDiscoveredEvents: SharedFlow<Pair<String, String>> = _keyDiscoveredEvents.asSharedFlow()
+
+    private val _keyMismatchEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val keyMismatchEvents: SharedFlow<String> = _keyMismatchEvents.asSharedFlow()
 
     private val _discoveredPeers = MutableStateFlow<Map<String, String>>(emptyMap()) // IP -> Name
     val discoveredPeers: StateFlow<Map<String, String>> = _discoveredPeers.asStateFlow()
 
     private val _peerPresence = MutableStateFlow<Map<String, PeerPresenceInfo>>(emptyMap()) // IP -> PresenceInfo
     val peerPresence: StateFlow<Map<String, PeerPresenceInfo>> = _peerPresence.asStateFlow()
+
+    private val _peerPublicKeys = MutableStateFlow<Map<String, String>>(emptyMap()) // IP -> Base64 PubKey
+    val peerPublicKeys: StateFlow<Map<String, String>> = _peerPublicKeys.asStateFlow()
+
+    private val pinnedPeerKeys = ConcurrentHashMap<String, String>()
 
     private val _localIp = MutableStateFlow("127.0.0.1")
     val localIp: StateFlow<String> = _localIp.asStateFlow()
@@ -106,8 +137,73 @@ class P2PNetworkManager(private val context: Context) {
     val blePeers: StateFlow<Map<String, BleDiscoveredPeer>> = bleDiscoveryManager.blePeers
     val bleFallbackStatus: StateFlow<String> = bleDiscoveryManager.fallbackStatus
 
+    private var lastBytesSent = 0L
+    private var lastBytesReceived = 0L
+    private var serverSocket: ServerSocket? = null
+    private var isServerRunning = false
+    private var udpSocket: DatagramSocket? = null
+    private var isUdpRunning = false
+    private var lastNsdName: String? = null
+
+    private val PORT = 8888
+    private val UDP_PORT = 8889
+
+    init {
+        updateLocalIp()
+        if (startListeners) {
+            startServer()
+            startUdpDiscovery()
+            startSpeedAndBatteryTicker()
+        }
+    }
+
     fun setBlockedPeers(peers: Set<String>) {
         _blockedPeers.value = peers
+    }
+
+    fun registerPeerPublicKey(ip: String, publicKeyBase64: String, isPinned: Boolean = false) {
+        val cleanIp = ip.trim()
+        val cleanKey = publicKeyBase64.trim()
+        if (cleanIp.isEmpty() || !cryptoManager.isValidPublicKey(cleanKey)) return
+
+        val existingPinned = pinnedPeerKeys[cleanIp]
+        if (existingPinned != null && existingPinned != cleanKey && !isPinned) {
+            Log.w("P2PNetwork", "Public key mismatch detected for pinned peer $cleanIp!")
+            _keyMismatchEvents.tryEmit(cleanIp)
+            return
+        }
+
+        if (isPinned) {
+            pinnedPeerKeys[cleanIp] = cleanKey
+        }
+
+        val current = _peerPublicKeys.value
+        if (current[cleanIp] != cleanKey) {
+            val updated = current.toMutableMap()
+            updated[cleanIp] = cleanKey
+            _peerPublicKeys.value = updated
+            _keyDiscoveredEvents.tryEmit(cleanIp to cleanKey)
+        }
+    }
+
+    fun getPeerPublicKey(ip: String): String? = _peerPublicKeys.value[ip.trim()]
+
+    fun startNsdDiscovery(myName: String) {
+        if (!startListeners) return
+        if (lastNsdName == myName && nsdStatus.value == "ACTIVE") return
+        lastNsdName = myName
+        nsdDiscoveryManager.start(
+            myName = myName,
+            port = PORT,
+            publicKeyBase64 = cryptoManager.myPublicKeyBase64
+        ) { ip, name, pubKey ->
+            if (ip != _localIp.value && !_blockedPeers.value.contains(ip)) {
+                registerDiscoveredPeer(ip, name, "MDNS")
+                if (!pubKey.isNullOrBlank()) {
+                    registerPeerPublicKey(ip, pubKey, isPinned = false)
+                }
+            }
+        }
     }
 
     fun startBleFallbackDiscovery(myName: String) {
@@ -133,22 +229,9 @@ class P2PNetworkManager(private val context: Context) {
         _peerPresence.value = presenceMap
     }
 
-    private var lastBytesSent = 0L
-    private var lastBytesReceived = 0L
-
-    private var serverSocket: ServerSocket? = null
-    private var isServerRunning = false
-    private var udpSocket: DatagramSocket? = null
-    private var isUdpRunning = false
-
-    private val PORT = 8888
-    private val UDP_PORT = 8889
-
-    init {
-        updateLocalIp()
-        startServer()
-        startUdpDiscovery()
-        startSpeedAndBatteryTicker()
+    fun setForcePowerSaver(enabled: Boolean) {
+        forcePowerSaver = enabled
+        checkBatteryState()
     }
 
     private fun startSpeedAndBatteryTicker() {
@@ -180,12 +263,9 @@ class P2PNetworkManager(private val context: Context) {
 
             val status = batteryStatus?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
             val isCharging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
-                    status == android.os.BatteryManager.BATTERY_STATUS_FULL
+                status == android.os.BatteryManager.BATTERY_STATUS_FULL
 
-            val prefs = context.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
-            val forceBatterySaver = prefs.getBoolean("power_saver_enabled", false)
-
-            _isBatteryThrottled.value = (pct <= 20 && !isCharging) || forceBatterySaver
+            _isBatteryThrottled.value = (pct <= 20 && !isCharging) || forcePowerSaver
         } catch (e: Exception) {
             Log.e("P2PNetwork", "Error checking battery status", e)
         }
@@ -200,11 +280,11 @@ class P2PNetworkManager(private val context: Context) {
         try {
             val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
             for (networkInterface in interfaces) {
+                if (!networkInterface.isUp || networkInterface.isLoopback) continue
                 val addrs = Collections.list(networkInterface.inetAddresses)
                 for (addr in addrs) {
                     if (!addr.isLoopbackAddress) {
                         val sAddr = addr.hostAddress ?: continue
-                        // Check if IPv4
                         val isIPv4 = sAddr.indexOf(':') < 0
                         if (isIPv4) {
                             return sAddr
@@ -218,13 +298,35 @@ class P2PNetworkManager(private val context: Context) {
         return "127.0.0.1"
     }
 
+    private fun getBroadcastAddresses(): List<InetAddress> {
+        val targets = LinkedHashSet<InetAddress>()
+        try {
+            val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
+            for (ni in interfaces) {
+                if (!ni.isUp || ni.isLoopback) continue
+                for (ifaceAddr in ni.interfaceAddresses) {
+                    val broadcast = ifaceAddr.broadcast
+                    if (broadcast != null) {
+                        targets.add(broadcast)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("P2PNetwork", "Failed enumerating interface broadcast addresses", e)
+        }
+        try {
+            targets.add(InetAddress.getByName("255.255.255.255"))
+        } catch (_: Exception) {}
+        return targets.toList()
+    }
+
     private fun startServer() {
         if (isServerRunning) return
         scope.launch {
             try {
                 serverSocket = ServerSocket(PORT)
                 isServerRunning = true
-                Log.d("P2PNetwork", "TCP Server started on port $PORT")
+                Log.d("P2PNetwork", "TCP Server started on port $PORT (E2EE enabled)")
                 while (isServerRunning && serverSocket?.isClosed == false) {
                     try {
                         val clientSocket = serverSocket?.accept() ?: break
@@ -241,67 +343,209 @@ class P2PNetworkManager(private val context: Context) {
         }
     }
 
+    /**
+     * Reads a single UTF-8 newline-delimited header line directly from [InputStream] without
+     * over-buffering subsequent binary stream bytes (essential for FILE_STREAM framing).
+     */
+    private fun readHeaderLine(input: InputStream, maxBytes: Int = 8 * 1024 * 1024): String? {
+        val out = ByteArrayOutputStream(256)
+        var count = 0
+        while (count < maxBytes) {
+            val b = input.read()
+            if (b == -1) {
+                return if (out.size() == 0) null else out.toString("UTF-8")
+            }
+            if (b == '\n'.code) break
+            if (b != '\r'.code) {
+                out.write(b)
+                count++
+            }
+        }
+        return out.toString("UTF-8")
+    }
+
+    private fun writeLine(output: BufferedOutputStream, line: String) {
+        output.write(line.toByteArray(Charsets.UTF_8))
+        output.write('\n'.code)
+        output.flush()
+    }
+
     private fun handleClientConnection(socket: Socket) {
         scope.launch(Dispatchers.IO) {
             val peerIp = socket.inetAddress.hostAddress ?: "unknown"
             if (_blockedPeers.value.contains(peerIp)) {
                 Log.i("P2PNetwork", "Rejected connection from blocked peer $peerIp")
-                socket.close()
+                try { socket.close() } catch (_: Exception) {}
                 return@launch
             }
             try {
-                val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
-                val line = reader.readLine()
-                if (line != null) {
-                    val json = JSONObject(line)
-                    val type = json.optString("type", "MSG")
-                    if (type == "PING") {
-                        val writer = PrintWriter(socket.getOutputStream(), true)
-                        writer.println("ACK")
+                socket.soTimeout = 15000
+                val bufferedIn = BufferedInputStream(socket.getInputStream(), 16 * 1024)
+                val bufferedOut = BufferedOutputStream(socket.getOutputStream(), 16 * 1024)
+                val line = readHeaderLine(bufferedIn) ?: return@launch
+
+                val json = JSONObject(line)
+                val type = json.optString("type", "MSG")
+
+                when (type) {
+                    "PING" -> {
+                        writeLine(bufferedOut, "ACK")
                         return@launch
                     }
 
-                    if (type == "READ_RECEIPT") {
+                    "KEY_EXCHANGE" -> {
+                        val remotePub = json.optString("pubKey", "")
+                        if (remotePub.isNotBlank()) {
+                            registerPeerPublicKey(peerIp, remotePub, isPinned = false)
+                        }
+                        val ack = JSONObject().apply {
+                            put("type", "KEY_EXCHANGE_ACK")
+                            put("pubKey", cryptoManager.myPublicKeyBase64)
+                        }
+                        writeLine(bufferedOut, ack.toString())
+                        return@launch
+                    }
+
+                    "READ_RECEIPT" -> {
                         val timestamp = json.optLong("timestamp", 0L)
                         _statusUpdates.emit(StatusUpdateEvent(peerIp, timestamp, "READ"))
-                        val writer = PrintWriter(socket.getOutputStream(), true)
-                        writer.println("ACK")
+                        writeLine(bufferedOut, "ACK")
                         return@launch
                     }
 
-                    if (type == "REACTION") {
+                    "REACTION" -> {
                         val senderName = json.optString("sender", "Peer")
                         val timestamp = json.optLong("timestamp", 0L)
                         val reaction = json.optString("reaction", "")
                         _reactionEvents.emit(ReactionEvent(peerIp, timestamp, reaction, senderName))
-                        val writer = PrintWriter(socket.getOutputStream(), true)
-                        writer.println("ACK")
+                        writeLine(bufferedOut, "ACK")
                         return@launch
                     }
 
-                    val senderName = json.optString("sender", "Peer")
-                    val text = json.optString("text", "")
-                    val timestamp = json.optLong("timestamp", System.currentTimeMillis())
-                    val attType = json.optString("attachmentType", "NONE")
-                    val attData = json.optString("attachmentData", "")
+                    "ENC_MSG" -> {
+                        val senderPub = json.optString("senderPubKey", "")
+                        val iv = json.optString("iv", "")
+                        val ciphertext = json.optString("ciphertext", "")
+                        val pinnedKey = pinnedPeerKeys[peerIp]
+                        if (pinnedKey != null && senderPub != pinnedKey) {
+                            Log.w("P2PNetwork", "Rejected ENC_MSG due to pinned public key mismatch from $peerIp")
+                            _keyMismatchEvents.tryEmit(peerIp)
+                            writeLine(bufferedOut, "ERR_KEY_MISMATCH")
+                            return@launch
+                        }
+                        val plaintext = cryptoManager.decryptText(iv, ciphertext, senderPub)
+                        if (plaintext == null) {
+                            writeLine(bufferedOut, "ERR_DECRYPT")
+                            return@launch
+                        }
+                        registerPeerPublicKey(peerIp, senderPub, isPinned = false)
+                        val inner = JSONObject(plaintext)
+                        val senderName = inner.optString("sender", "Peer")
+                        val text = inner.optString("text", "")
+                        val timestamp = inner.optLong("timestamp", System.currentTimeMillis())
+                        val attType = inner.optString("attachmentType", "NONE")
+                        val attData = inner.optString("attachmentData", "")
 
-                    _totalBytesReceived.value += line.length.toLong()
-                    _totalPackets.value += 1L
+                        _totalBytesReceived.value += line.toByteArray(Charsets.UTF_8).size.toLong()
+                        _totalPackets.value += 1L
+                        _incomingMessages.emit(
+                            IncomingMessageEvent(peerIp, senderName, text, timestamp, attType, attData, isEncrypted = true)
+                        )
+                        writeLine(bufferedOut, "ACK")
+                        return@launch
+                    }
 
-                    // Notify incoming message
-                    _incomingMessages.emit(IncomingMessageEvent(peerIp, senderName, text, timestamp, attType, attData))
+                    "FILE_STREAM" -> {
+                        val senderName = json.optString("sender", "Peer")
+                        val timestamp = json.optLong("timestamp", System.currentTimeMillis())
+                        val attType = json.optString("attachmentType", "DOCUMENT")
+                        val senderPub = json.optString("senderPubKey", "")
+                        val isEncrypted = json.optBoolean("encrypted", false)
+                        if (senderPub.isNotBlank()) {
+                            val pinnedKey = pinnedPeerKeys[peerIp]
+                            if (pinnedKey != null && senderPub != pinnedKey) {
+                                _keyMismatchEvents.tryEmit(peerIp)
+                                writeLine(bufferedOut, "ERR_KEY_MISMATCH")
+                                return@launch
+                            }
+                            registerPeerPublicKey(peerIp, senderPub, isPinned = false)
+                        }
+                        socket.soTimeout = 30000
+                        val dataIn = DataInputStream(bufferedIn)
+                        val metaJson = fileTransferManager.receiveFileFromSocket(json, dataIn) { bytes ->
+                            _totalBytesReceived.value += bytes
+                        }
+                        if (metaJson != null) {
+                            _totalPackets.value += 1L
+                            _incomingMessages.emit(
+                                IncomingMessageEvent(
+                                    peerIp = peerIp,
+                                    senderName = senderName,
+                                    text = "",
+                                    timestamp = timestamp,
+                                    attachmentType = attType,
+                                    attachmentData = metaJson,
+                                    isEncrypted = isEncrypted
+                                )
+                            )
+                            writeLine(bufferedOut, "ACK")
+                        } else {
+                            writeLine(bufferedOut, "ERR_CHECKSUM")
+                        }
+                        return@launch
+                    }
 
-                    // Acknowledge back with DELIVERED status confirmation
-                    val writer = PrintWriter(socket.getOutputStream(), true)
-                    writer.println("ACK")
+                    else -> {
+                        // Legacy plaintext MSG fallback for backwards compatibility
+                        val senderName = json.optString("sender", "Peer")
+                        val text = json.optString("text", "")
+                        val timestamp = json.optLong("timestamp", System.currentTimeMillis())
+                        val attType = json.optString("attachmentType", "NONE")
+                        val attData = json.optString("attachmentData", "")
+
+                        _totalBytesReceived.value += line.toByteArray(Charsets.UTF_8).size.toLong()
+                        _totalPackets.value += 1L
+                        _incomingMessages.emit(
+                            IncomingMessageEvent(peerIp, senderName, text, timestamp, attType, attData, isEncrypted = false)
+                        )
+                        writeLine(bufferedOut, "ACK")
+                    }
                 }
             } catch (e: Exception) {
                 Log.e("P2PNetwork", "Error handling client connection from $peerIp", e)
             } finally {
                 try {
                     socket.close()
-                } catch (ignored: Exception) {}
+                } catch (_: Exception) {}
             }
+        }
+    }
+
+    suspend fun exchangeKeyWithPeer(targetIp: String): String? = withContext(Dispatchers.IO) {
+        if (targetIp == "GROUP" || targetIp.isBlank()) return@withContext null
+        val socket = Socket()
+        try {
+            socket.connect(InetSocketAddress(targetIp, PORT), 2000)
+            socket.soTimeout = 3000
+            val out = BufferedOutputStream(socket.getOutputStream())
+            val input = BufferedInputStream(socket.getInputStream())
+            val req = JSONObject().apply {
+                put("type", "KEY_EXCHANGE")
+                put("pubKey", cryptoManager.myPublicKeyBase64)
+            }
+            writeLine(out, req.toString())
+            val resp = readHeaderLine(input) ?: return@withContext null
+            val respJson = JSONObject(resp)
+            val peerPub = respJson.optString("pubKey", "")
+            if (cryptoManager.isValidPublicKey(peerPub)) {
+                registerPeerPublicKey(targetIp, peerPub, isPinned = false)
+                peerPub
+            } else null
+        } catch (e: Exception) {
+            Log.d("P2PNetwork", "Key exchange unavailable for $targetIp: ${e.message}")
+            null
+        } finally {
+            try { socket.close() } catch (_: Exception) {}
         }
     }
 
@@ -310,33 +554,51 @@ class P2PNetworkManager(private val context: Context) {
         text: String,
         myName: String,
         attachmentType: String = "NONE",
-        attachmentData: String = ""
+        attachmentData: String = "",
+        messageTimestamp: Long = System.currentTimeMillis()
     ): Boolean = withContext(Dispatchers.IO) {
+        // Attempt automatic ECDH key exchange if we don't have the peer's public key yet
+        val peerPubKey = _peerPublicKeys.value[targetIp] ?: exchangeKeyWithPeer(targetIp)
+
+        val innerJson = JSONObject().apply {
+            put("type", "MSG")
+            put("sender", myName)
+            put("text", text)
+            put("timestamp", messageTimestamp)
+            put("attachmentType", attachmentType)
+            put("attachmentData", attachmentData)
+        }.toString()
+
+        val wirePayload = if (!peerPubKey.isNullOrBlank()) {
+            val encrypted = cryptoManager.encryptText(innerJson, peerPubKey)
+            if (encrypted != null) {
+                JSONObject().apply {
+                    put("type", "ENC_MSG")
+                    put("senderPubKey", encrypted.senderPubKeyBase64)
+                    put("iv", encrypted.ivBase64)
+                    put("ciphertext", encrypted.ciphertextBase64)
+                }.toString()
+            } else innerJson
+        } else {
+            innerJson
+        }
+
         var attempts = 0
         val maxAttempts = 3
         while (attempts < maxAttempts) {
             attempts++
             val socket = Socket()
             try {
-                socket.connect(java.net.InetSocketAddress(targetIp, PORT), 2500)
-                val writer = PrintWriter(socket.getOutputStream(), true)
-                val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                socket.connect(InetSocketAddress(targetIp, PORT), 2500)
+                socket.soTimeout = 6000
+                val out = BufferedOutputStream(socket.getOutputStream())
+                val input = BufferedInputStream(socket.getInputStream())
 
-                val json = JSONObject().apply {
-                    put("type", "MSG")
-                    put("sender", myName)
-                    put("text", text)
-                    put("timestamp", System.currentTimeMillis())
-                    put("attachmentType", attachmentType)
-                    put("attachmentData", attachmentData)
-                }
-
-                val payload = json.toString()
-                writer.println(payload)
-                val response = reader.readLine()
+                writeLine(out, wirePayload)
+                val response = readHeaderLine(input)
 
                 if (response == "ACK") {
-                    _totalBytesSent.value += payload.length.toLong()
+                    _totalBytesSent.value += wirePayload.toByteArray(Charsets.UTF_8).size.toLong()
                     _totalPackets.value += 1L
                     return@withContext true
                 }
@@ -348,38 +610,109 @@ class P2PNetworkManager(private val context: Context) {
                         targetIp = targetIp,
                         port = PORT,
                         action = "SEND_MESSAGE",
-                        payloadSize = text.length + attachmentData.length
+                        payloadSize = wirePayload.length
                     )
                 }
                 if (attempts < maxAttempts) {
                     kotlinx.coroutines.delay(300)
                 }
             } finally {
-                try { socket.close() } catch (ignored: Exception) {}
+                try { socket.close() } catch (_: Exception) {}
             }
         }
         false
     }
 
-    suspend fun sendReadReceipt(targetIp: String, myName: String): Boolean = withContext(Dispatchers.IO) {
-        if (targetIp == "GROUP" || targetIp == "127.0.0.2") return@withContext true
+    /**
+     * Streams a disk-backed attachment in 16 KB chunks over TCP (encrypted per-chunk with AES-256-GCM
+     * when the peer's EC public key is available) with SHA-256 verification and live progress updates.
+     */
+    suspend fun sendStreamedFile(
+        targetIp: String,
+        myName: String,
+        attachment: PreparedLocalAttachment,
+        messageTimestamp: Long
+    ): Boolean = withContext(Dispatchers.IO) {
+        val peerPubKey = _peerPublicKeys.value[targetIp] ?: exchangeKeyWithPeer(targetIp)
+        val useEncryption = !peerPubKey.isNullOrBlank()
+        val baseIv = if (useEncryption) cryptoManager.generateRandomBaseIv() else null
+
         val socket = Socket()
         try {
-            socket.connect(java.net.InetSocketAddress(targetIp, PORT), 2000)
-            val writer = PrintWriter(socket.getOutputStream(), true)
-            val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+            socket.connect(InetSocketAddress(targetIp, PORT), 3500)
+            socket.soTimeout = 30000
+            val bufferedOut = BufferedOutputStream(socket.getOutputStream(), 16 * 1024)
+            val bufferedIn = BufferedInputStream(socket.getInputStream())
+
+            val header = JSONObject().apply {
+                put("type", "FILE_STREAM")
+                put("sender", myName)
+                put("timestamp", messageTimestamp)
+                put("attachmentType", attachment.attachmentType)
+                put("fileName", attachment.fileName)
+                put("mimeType", attachment.mimeType)
+                put("fileSizeBytes", attachment.fileSizeBytes)
+                put("sha256", attachment.sha256)
+                put("encrypted", useEncryption)
+                if (useEncryption && baseIv != null) {
+                    put("senderPubKey", cryptoManager.myPublicKeyBase64)
+                    put("baseIv", Base64.encodeToString(baseIv, Base64.NO_WRAP))
+                }
+            }.toString()
+
+            writeLine(bufferedOut, header)
+            val dataOut = DataOutputStream(bufferedOut)
+            fileTransferManager.streamFileToSocket(
+                file = attachment.file,
+                timestamp = messageTimestamp,
+                outputStream = dataOut,
+                peerPublicKeyBase64 = peerPubKey,
+                baseIv = baseIv
+            ) { bytes ->
+                _totalBytesSent.value += bytes
+            }
+
+            val response = readHeaderLine(bufferedIn)
+            if (response == "ACK") {
+                _totalPackets.value += 1L
+                return@withContext true
+            }
+            false
+        } catch (e: Exception) {
+            Log.e("P2PNetwork", "Streamed file send failed to $targetIp", e)
+            P2PExceptionHandler.recordSocketFailure(
+                throwable = e,
+                targetIp = targetIp,
+                port = PORT,
+                action = "FILE_STREAM",
+                payloadSize = attachment.fileSizeBytes.toInt().coerceAtMost(Int.MAX_VALUE)
+            )
+            false
+        } finally {
+            try { socket.close() } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun sendReadReceipt(targetIp: String, myName: String): Boolean = withContext(Dispatchers.IO) {
+        if (targetIp == "GROUP") return@withContext true
+        val socket = Socket()
+        try {
+            socket.connect(InetSocketAddress(targetIp, PORT), 2000)
+            socket.soTimeout = 3000
+            val out = BufferedOutputStream(socket.getOutputStream())
+            val input = BufferedInputStream(socket.getInputStream())
             val json = JSONObject().apply {
                 put("type", "READ_RECEIPT")
                 put("sender", myName)
                 put("timestamp", System.currentTimeMillis())
             }
-            writer.println(json.toString())
-            reader.readLine() // consume ACK so server coroutine finishes
+            writeLine(out, json.toString())
+            readHeaderLine(input)
             true
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         } finally {
-            try { socket.close() } catch (ignored: Exception) {}
+            try { socket.close() } catch (_: Exception) {}
         }
     }
 
@@ -389,25 +722,26 @@ class P2PNetworkManager(private val context: Context) {
         msgTimestamp: Long,
         reactionEmoji: String
     ): Boolean = withContext(Dispatchers.IO) {
-        if (targetIp == "GROUP" || targetIp == "127.0.0.2") return@withContext true
+        if (targetIp == "GROUP") return@withContext true
         val socket = Socket()
         try {
-            socket.connect(java.net.InetSocketAddress(targetIp, PORT), 2000)
-            val writer = PrintWriter(socket.getOutputStream(), true)
-            val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+            socket.connect(InetSocketAddress(targetIp, PORT), 2000)
+            socket.soTimeout = 3000
+            val out = BufferedOutputStream(socket.getOutputStream())
+            val input = BufferedInputStream(socket.getInputStream())
             val json = JSONObject().apply {
                 put("type", "REACTION")
                 put("sender", myName)
                 put("timestamp", msgTimestamp)
                 put("reaction", reactionEmoji)
             }
-            writer.println(json.toString())
-            reader.readLine() // consume ACK so server coroutine finishes
+            writeLine(out, json.toString())
+            readHeaderLine(input)
             true
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         } finally {
-            try { socket.close() } catch (ignored: Exception) {}
+            try { socket.close() } catch (_: Exception) {}
         }
     }
 
@@ -416,24 +750,26 @@ class P2PNetworkManager(private val context: Context) {
         while (attempts < 2) {
             attempts++
             val startTime = System.currentTimeMillis()
+            val socket = Socket()
             try {
-                val socket = Socket()
-                socket.connect(java.net.InetSocketAddress(targetIp, PORT), 1500)
-                val writer = PrintWriter(socket.getOutputStream(), true)
-                val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                socket.connect(InetSocketAddress(targetIp, PORT), 1500)
+                socket.soTimeout = 2000
+                val out = BufferedOutputStream(socket.getOutputStream())
+                val input = BufferedInputStream(socket.getInputStream())
 
                 val json = JSONObject().apply {
                     put("type", "PING")
                     put("timestamp", startTime)
                 }
-                writer.println(json.toString())
-                val response = reader.readLine()
-                socket.close()
+                writeLine(out, json.toString())
+                val response = readHeaderLine(input)
                 if (response == "ACK") {
                     return@withContext System.currentTimeMillis() - startTime
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 if (attempts < 2) kotlinx.coroutines.delay(200)
+            } finally {
+                try { socket.close() } catch (_: Exception) {}
             }
         }
         -1L
@@ -452,15 +788,19 @@ class P2PNetworkManager(private val context: Context) {
                     val packet = DatagramPacket(buffer, buffer.size)
                     try {
                         udpSocket?.receive(packet)
-                        val message = String(packet.data, 0, packet.length).trim()
+                        val message = String(packet.data, 0, packet.length, Charsets.UTF_8).trim()
                         val senderIp = packet.address.hostAddress ?: continue
-                        if (senderIp != _localIp.value) {
+                        if (senderIp != _localIp.value && !_blockedPeers.value.contains(senderIp)) {
                             if (message.startsWith("P2P_BEACON:")) {
                                 val content = message.removePrefix("P2P_BEACON:")
                                 val parts = content.split(":")
-                                val peerName = parts.getOrNull(0) ?: "Peer"
-                                val state = parts.getOrNull(1) ?: "ONLINE"
-                                val battLevel = parts.getOrNull(2)?.toIntOrNull() ?: 100
+                                val battLevel = if (parts.size >= 3) parts.last().toIntOrNull() ?: 100 else 100
+                                val state = if (parts.size >= 3) parts[parts.size - 2] else parts.getOrNull(1) ?: "ONLINE"
+                                val peerName = if (parts.size >= 3) {
+                                    parts.dropLast(2).joinToString(":").ifBlank { "Peer" }
+                                } else {
+                                    parts.getOrNull(0)?.ifBlank { "Peer" } ?: "Peer"
+                                }
 
                                 val currentPeers = _discoveredPeers.value.toMutableMap()
                                 currentPeers[senderIp] = peerName
@@ -477,9 +817,9 @@ class P2PNetworkManager(private val context: Context) {
                                 _peerPresence.value = presenceMap
                             } else if (message.startsWith("P2P_TYPING:")) {
                                 val content = message.removePrefix("P2P_TYPING:")
-                                val parts = content.split(":")
-                                val peerName = parts.getOrNull(0) ?: "Peer"
-                                val isTyping = parts.getOrNull(1)?.toBoolean() ?: false
+                                val lastColon = content.lastIndexOf(':')
+                                val peerName = if (lastColon > 0) content.substring(0, lastColon) else "Peer"
+                                val isTyping = if (lastColon > 0) content.substring(lastColon + 1).toBoolean() else false
 
                                 val presenceMap = _peerPresence.value.toMutableMap()
                                 val current = presenceMap[senderIp] ?: PeerPresenceInfo(ip = senderIp, name = peerName)
@@ -488,9 +828,35 @@ class P2PNetworkManager(private val context: Context) {
                                     lastSeen = System.currentTimeMillis()
                                 )
                                 _peerPresence.value = presenceMap
+                            } else if (message.startsWith("{")) {
+                                val json = JSONObject(message)
+                                if (json.optString("type") == "PRESENCE") {
+                                    val peerName = json.optString("senderName", "Peer").ifBlank { "Peer" }
+                                    val state = json.optString("presenceState", "ONLINE")
+                                    val battLevel = json.optInt("batteryLevel", 100)
+                                    val pubKey = json.optString("pubKey", "")
+
+                                    val currentPeers = _discoveredPeers.value.toMutableMap()
+                                    currentPeers[senderIp] = peerName
+                                    _discoveredPeers.value = currentPeers
+
+                                    val presenceMap = _peerPresence.value.toMutableMap()
+                                    presenceMap[senderIp] = PeerPresenceInfo(
+                                        ip = senderIp,
+                                        name = peerName,
+                                        presenceState = state,
+                                        lastSeen = System.currentTimeMillis(),
+                                        batteryLevel = battLevel
+                                    )
+                                    _peerPresence.value = presenceMap
+
+                                    if (pubKey.isNotBlank()) {
+                                        registerPeerPublicKey(senderIp, pubKey, isPinned = false)
+                                    }
+                                }
                             }
                         }
-                    } catch (e: Exception) {
+                    } catch (_: Exception) {
                         if (!isUdpRunning) break
                     }
                 }
@@ -505,54 +871,71 @@ class P2PNetworkManager(private val context: Context) {
     private var beaconThrottleCount = 0
 
     fun broadcastPresence(myName: String, state: String = "ONLINE") {
+        startNsdDiscovery(myName)
         startBleFallbackDiscovery(myName)
         if (_isBatteryThrottled.value) {
             beaconThrottleCount++
-            // In battery throttled mode, only send beacon every 3rd attempt to reduce socket activity
             if (beaconThrottleCount % 3 != 0) {
                 return
             }
         }
         scope.launch(Dispatchers.IO) {
-            try {
-                val socket = DatagramSocket().apply { broadcast = true }
-                val message = "P2P_BEACON:$myName:$state:${_batteryLevel.value}"
-                val buffer = message.toByteArray()
-                val broadcastAddr = InetAddress.getByName("255.255.255.255")
-                val packet = DatagramPacket(buffer, buffer.size, broadcastAddr, UDP_PORT)
-                socket.send(packet)
-                socket.close()
+            val socket = try {
+                DatagramSocket().apply { broadcast = true }
             } catch (e: Exception) {
-                Log.e("P2PNetwork", "Broadcast error", e)
+                Log.e("P2PNetwork", "Broadcast socket error", e)
+                return@launch
+            }
+            try {
+                val jsonPayload = JSONObject().apply {
+                    put("type", "PRESENCE")
+                    put("senderName", myName)
+                    put("presenceState", state)
+                    put("batteryLevel", _batteryLevel.value)
+                    put("pubKey", cryptoManager.myPublicKeyBase64)
+                }.toString().toByteArray(Charsets.UTF_8)
+
+                for (addr in getBroadcastAddresses()) {
+                    try {
+                        socket.send(DatagramPacket(jsonPayload, jsonPayload.size, addr, UDP_PORT))
+                    } catch (_: Exception) {}
+                }
+            } finally {
+                try { socket.close() } catch (_: Exception) {}
             }
         }
     }
 
     fun broadcastTyping(myName: String, isTyping: Boolean) {
         scope.launch(Dispatchers.IO) {
+            val socket = try {
+                DatagramSocket().apply { broadcast = true }
+            } catch (_: Exception) {
+                return@launch
+            }
             try {
-                val socket = DatagramSocket().apply { broadcast = true }
-                val message = "P2P_TYPING:$myName:$isTyping"
-                val buffer = message.toByteArray()
-                val broadcastAddr = InetAddress.getByName("255.255.255.255")
-                val packet = DatagramPacket(buffer, buffer.size, broadcastAddr, UDP_PORT)
-                socket.send(packet)
-                socket.close()
-            } catch (e: Exception) {
-                Log.e("P2PNetwork", "Typing broadcast error", e)
+                val message = "P2P_TYPING:$myName:$isTyping".toByteArray(Charsets.UTF_8)
+                for (addr in getBroadcastAddresses()) {
+                    try {
+                        socket.send(DatagramPacket(message, message.size, addr, UDP_PORT))
+                    } catch (_: Exception) {}
+                }
+            } finally {
+                try { socket.close() } catch (_: Exception) {}
             }
         }
     }
 
     fun stop() {
         isServerRunning = false
-        try {
-            serverSocket?.close()
-        } catch (ignored: Exception) {}
+        try { serverSocket?.close() } catch (_: Exception) {}
 
         isUdpRunning = false
-        try {
-            udpSocket?.close()
-        } catch (ignored: Exception) {}
+        try { udpSocket?.close() } catch (_: Exception) {}
+
+        try { nsdDiscoveryManager.stop() } catch (_: Exception) {}
+        try { bleDiscoveryManager.stopBleDiscovery() } catch (_: Exception) {}
+
+        scope.cancel()
     }
 }

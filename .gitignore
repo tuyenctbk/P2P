@@ -29,6 +29,7 @@ proguard/
 
 # Log Files
 *.log
+*-debug.log
 
 # Android Studio / IntelliJ IDEA
 *.iml

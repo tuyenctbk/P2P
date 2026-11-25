@@ -1,0 +1,83 @@
+{
+  "entities": {
+    "UsageQuota": {
+      "title": "UsageQuota",
+      "description": "Per-user monthly AI usage ledger, Eco Lite preference, grace credits, and fallback cascade counters.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this quota ledger document."
+        },
+        "dateIso": {
+          "type": "string",
+          "description": "Current quota monthly period in YYYY-MM format (or YYYY-MM-DD legacy) for automatic rollover reset."
+        },
+        "chatUsed": {
+          "type": "integer",
+          "description": "Number of cloud AI chat/summary/translation calls completed in this period."
+        },
+        "audioUsed": {
+          "type": "integer",
+          "description": "Number of cloud AI audio cleanup/transcription calls completed in this period."
+        },
+        "visionUsed": {
+          "type": "integer",
+          "description": "Number of cloud AI vision/image analysis calls completed in this period."
+        },
+        "studioUsed": {
+          "type": "integer",
+          "description": "Number of studio/emblem generation calls completed in this period."
+        },
+        "bonusGraceCredits": {
+          "type": "integer",
+          "description": "Bonus grace credits claimed in the current monthly period (max +3 per rollover)."
+        },
+        "graceClaimed": {
+          "type": "boolean",
+          "description": "Whether the one-time monthly +3 grace credit grant has been claimed for dateIso."
+        },
+        "ecoLiteMode": {
+          "type": "boolean",
+          "description": "User preference to route cloud AI calls to Tier 2 Economy Flash-Lite model."
+        },
+        "fallbackCascadeCount": {
+          "type": "integer",
+          "description": "Count of automatic Tier 1 -> Tier 2 or Tier 3 fallback cascades triggered in this period."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() upon initial creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp() on every mutation."
+        }
+      },
+      "required": [
+        "userId",
+        "dateIso",
+        "chatUsed",
+        "audioUsed",
+        "visionUsed",
+        "studioUsed",
+        "bonusGraceCredits",
+        "graceClaimed",
+        "ecoLiteMode",
+        "fallbackCascadeCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/usageQuota/{periodId}": {
+      "schema": {
+        "$ref": "#/entities/UsageQuota"
+      },
+      "description": "Per-user AI usage quota ledger (periodId = 'monthly'). Strictly isolated to owner userId."
+    }
+  }
+}

@@ -1,59 +1,151 @@
 package com.example.ui.screens
 
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeveloperMode
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.launch
-import androidx.compose.ui.res.stringResource
 import com.example.R
-import com.example.ui.ShareProfileDialog
+import com.example.ui.AppActionLaunchers
 import com.example.ui.QrScannerDialog
-import com.example.ui.components.RemoteConfigFeatureControlCard
+import com.example.ui.ShareProfileDialog
+import com.example.ui.components.AiCreditStatusBadge
+import com.example.ui.components.AiQuotaSettingsCard
 import com.example.ui.components.AppHealthDiagnosticCard
+import com.example.ui.components.RemoteConfigFeatureControlCard
+import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.SuccessGreen
 import com.example.viewmodel.ChatViewModel
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.log10
+import kotlin.math.pow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     viewModel: ChatViewModel,
+    actionLaunchers: AppActionLaunchers,
     onNavigateBack: () -> Unit,
     onNavigateToBlockedUsers: () -> Unit
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+    val isSoundEnabled by viewModel.isSoundNotificationsEnabled.collectAsStateWithLifecycle()
+    val isHapticEnabled by viewModel.isHapticEnabled.collectAsStateWithLifecycle()
+    val isPowerSaverEnabled by viewModel.isPowerSaverEnabled.collectAsStateWithLifecycle()
+    val isAlwaysOnMeshEnabled by viewModel.isAlwaysOnMeshEnabled.collectAsStateWithLifecycle()
+    val isMeshServiceRunning by viewModel.isMeshServiceRunning.collectAsStateWithLifecycle()
+    val nsdStatus by viewModel.nsdStatus.collectAsStateWithLifecycle()
+    val isOverlayVisible by viewModel.isDiagnosticOverlayVisible.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val isFirebaseActive by viewModel.isFirebaseActive.collectAsStateWithLifecycle()
+    val firebaseEventsLog by viewModel.firebaseEventsLog.collectAsStateWithLifecycle()
+    val remoteConfigStatus by viewModel.remoteConfigStatus.collectAsStateWithLifecycle()
+    val networkStatus by viewModel.networkStatus.collectAsStateWithLifecycle()
+    val isBackgroundSyncEnabled by viewModel.isBackgroundSyncEnabled.collectAsStateWithLifecycle()
+    val lastBackgroundSync by viewModel.lastBackgroundSync.collectAsStateWithLifecycle()
+    val isAutoArchiveEnabled by viewModel.isAutoArchiveEnabled.collectAsStateWithLifecycle()
+    val autoPurgeDuration by viewModel.autoPurgeDuration.collectAsStateWithLifecycle()
+    val quotaSnapshot by viewModel.quotaSnapshot.collectAsStateWithLifecycle()
+    val pendingAudioMemos by viewModel.pendingAudioMemos.collectAsStateWithLifecycle()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
     var nicknameInput by remember { mutableStateOf(uiState.myName) }
     var showClearDialog by remember { mutableStateOf(false) }
     var showShareQrDialog by remember { mutableStateOf(false) }
     var showScannerDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var showDeveloperSection by remember { mutableStateOf(false) }
+    var testEventStatus by remember { mutableStateOf<String?>(null) }
+    var syncFeedbackMsg by remember { mutableStateOf<String?>(null) }
+    var purgeCountInfo by remember { mutableStateOf<String?>(null) }
+
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(uiState.myName) {
+        nicknameInput = uiState.myName
+    }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.settings_title), fontWeight = FontWeight.Bold) },
@@ -65,8 +157,13 @@ fun SettingsScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
+                actions = {
+                    AiCreditStatusBadge(
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    containerColor = MaterialTheme.colorScheme.background
                 )
             )
         }
@@ -77,14 +174,15 @@ fun SettingsScreen(
                 .padding(innerPadding)
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            // Ambient Mesh Gradient Glows
-            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-                val indigoGlow = androidx.compose.ui.graphics.Brush.radialGradient(
-                    colors = listOf(androidx.compose.ui.graphics.Color(0x336366F1), androidx.compose.ui.graphics.Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(size.width, size.height),
-                    radius = size.width * 0.8f
+            val primaryGlow = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(primaryGlow, Color.Transparent),
+                        center = Offset(size.width, size.height),
+                        radius = size.width * 0.8f
+                    )
                 )
-                drawRect(indigoGlow)
             }
 
             Column(
@@ -94,755 +192,680 @@ fun SettingsScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Profile Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Profile Settings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                // 1. Profile & Pairing Card
+                SettingsSectionCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.profile_and_pairing), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = nicknameInput,
+                        onValueChange = { nicknameInput = it },
+                        label = { Text(stringResource(R.string.display_nickname)) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("nickname_input"),
+                        shape = RoundedCornerShape(14.dp),
+                        singleLine = true
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Local IP: ${uiState.localIp}",
+                                fontFamily = MonoFontFamily,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "E2EE Key ID: ${viewModel.myShortFingerprint}",
+                                fontFamily = MonoFontFamily,
+                                fontSize = 11.sp,
+                                color = SuccessGreen
+                            )
                         }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedTextField(
-                            value = nicknameInput,
-                            onValueChange = { nicknameInput = it },
-                            label = { Text("Display Nickname") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("nickname_input"),
-                            singleLine = true
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = {
-                                viewModel.updateNickname(nicknameInput)
+                                if (nicknameInput.isNotBlank()) {
+                                    viewModel.updateNickname(nicknameInput)
+                                    Toast.makeText(context, "Nickname updated", Toast.LENGTH_SHORT).show()
+                                }
                             },
-                            modifier = Modifier
-                                .align(Alignment.End)
-                                .testTag("save_nickname_button")
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("save_nickname_button")
                         ) {
-                            Text("Save Nickname")
+                            Text(stringResource(R.string.save))
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { showShareQrDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("show_qr_button")
+                        ) {
+                            Icon(Icons.Default.QrCode, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Share QR")
+                        }
+                        OutlinedButton(
+                            onClick = { showScannerDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("scan_qr_button")
+                        ) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Scan QR")
                         }
                     }
                 }
 
-                // Security & Privacy Card (Blocked Users)
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Privacy & Connection Security", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        
-                        Surface(
-                            onClick = onNavigateToBlockedUsers,
-                            color = androidx.compose.ui.graphics.Color.Transparent,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
+                // 1b. AI Copilot, Smart Quota & Google Sign-In Starter Tier
+                AiQuotaSettingsCard(
+                    snapshot = quotaSnapshot,
+                    pendingMemos = pendingAudioMemos,
+                    maskedByokHint = remember(quotaSnapshot.byokActive) { viewModel.getMaskedByokHint() },
+                    onSignInSuccess = { viewModel.onAuthSessionChanged() },
+                    onSignInError = { err -> Toast.makeText(context, err, Toast.LENGTH_SHORT).show() },
+                    onSignOut = { viewModel.signOutGoogleSession(credentialManager) },
+                    onToggleEcoLite = { enabled -> viewModel.toggleEcoLiteMode(enabled) },
+                    onClaimGraceCredits = { viewModel.claimMonthlyGraceCredits() },
+                    onProcessPendingMemo = { memo -> viewModel.processPendingAudioMemo(memo) },
+                    onDeletePendingMemo = { id -> viewModel.deletePendingAudioMemo(id) },
+                    onSaveByokKey = { key -> viewModel.saveByokApiKey(key) },
+                    onClearByokKey = { viewModel.clearByokApiKey() }
+                )
+
+                // 2. Appearance & Preferences Card
+                SettingsSectionCard {
+                    Text(stringResource(R.string.appearance_and_feedback), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(stringResource(R.string.theme_style), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            "SYSTEM" to stringResource(R.string.theme_system),
+                            "LIGHT" to stringResource(R.string.theme_light),
+                            "DARK" to stringResource(R.string.theme_dark)
+                        ).forEach { (mode, label) ->
+                            val isSelected = themeMode == mode
+                            Surface(
+                                onClick = { viewModel.setThemeMode(mode) },
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.errorContainer),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Block,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onErrorContainer
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
-                                        Text("Blocked Users Manager", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                                        Text("View and unblock restricted peers", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                Icon(
-                                    imageVector = Icons.Default.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    .weight(1f)
+                                    .testTag("theme_btn_$mode"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                border = BorderStroke(
+                                    if (isSelected) 1.5.dp else 1.dp,
+                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                                 )
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                         }
                     }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                    SettingToggleRow(
+                        title = stringResource(R.string.notification_sounds),
+                        subtitle = stringResource(R.string.notification_sounds_desc),
+                        checked = isSoundEnabled,
+                        onCheckedChange = { viewModel.setSoundNotificationsEnabled(it) },
+                        testTag = "sound_notifications_switch"
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                    SettingToggleRow(
+                        title = stringResource(R.string.haptic_feedback),
+                        subtitle = stringResource(R.string.haptic_feedback_desc),
+                        checked = isHapticEnabled,
+                        onCheckedChange = { viewModel.setHapticEnabled(it) },
+                        testTag = "haptic_feedback_switch"
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                    SettingToggleRow(
+                        title = stringResource(R.string.battery_saver_mode),
+                        subtitle = stringResource(R.string.battery_saver_mode_desc),
+                        checked = isPowerSaverEnabled,
+                        onCheckedChange = { viewModel.setPowerSaverEnabled(it) },
+                        testTag = "power_saver_switch"
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                    SettingToggleRow(
+                        title = stringResource(R.string.always_on_mesh),
+                        subtitle = if (isMeshServiceRunning) {
+                            stringResource(R.string.always_on_mesh_active_desc)
+                        } else {
+                            stringResource(R.string.always_on_mesh_idle_desc)
+                        },
+                        checked = isAlwaysOnMeshEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                actionLaunchers.requestNotificationPermission { granted ->
+                                    if (granted) {
+                                        viewModel.setAlwaysOnMeshEnabled(true)
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "Notification permission is needed to run the foreground mesh service",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            } else {
+                                viewModel.setAlwaysOnMeshEnabled(false)
+                            }
+                        },
+                        testTag = "always_on_mesh_switch"
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                    SettingToggleRow(
+                        title = stringResource(R.string.live_telemetry_overlay),
+                        subtitle = stringResource(R.string.live_telemetry_overlay_desc),
+                        checked = isOverlayVisible,
+                        onCheckedChange = { viewModel.toggleDiagnosticOverlay() },
+                        testTag = "diagnostic_overlay_switch"
+                    )
                 }
 
-                // App Language & Localization Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                // 3. Language & Localization Card
+                SettingsSectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.app_language), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (appLanguage == "SYSTEM") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = if (appLanguage == "SYSTEM") "Auto (System)" else appLanguage.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (appLanguage == "SYSTEM") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val currentSysLang = remember { Locale.getDefault().displayLanguage }
+                    Text(
+                        text = if (appLanguage == "SYSTEM") "Following system language ($currentSysLang)" else "Custom language override active",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "SYSTEM" to "Auto",
+                            "en" to "English",
+                            "es" to "Español",
+                            "vi" to "Tiếng Việt"
+                        ).forEach { (code, label) ->
+                            val isSelected = appLanguage == code
+                            Surface(
+                                onClick = { viewModel.setAppLanguage(code) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                border = BorderStroke(
+                                    if (isSelected) 1.5.dp else 1.dp,
+                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("lang_quick_btn_$code")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedButton(
+                        onClick = { showLanguageDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("open_all_languages_dialog_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Choose from ${ALL_LANGUAGES.size - 1} Supported Languages")
+                    }
+                }
+
+                // 4. Privacy & Data Management Card
+                SettingsSectionCard {
+                    Text(stringResource(R.string.privacy_and_retention), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Surface(
+                        onClick = onNavigateToBlockedUsers,
+                        color = Color.Transparent,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("App Language & Localization", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (appLanguage == "SYSTEM") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
-                            ) {
-                                Text(
-                                    text = if (appLanguage == "SYSTEM") "🌐 Auto (System)" else "🌐 Custom",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (appLanguage == "SYSTEM") MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-                        val currentSysLang = remember { java.util.Locale.getDefault().displayLanguage }
-                        Text(
-                            text = if (appLanguage == "SYSTEM") "Auto-selecting language after system settings ($currentSysLang)" else "Manual locale override active",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // Quick choices
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(
-                                "SYSTEM" to "Auto Select",
-                                "en" to "English",
-                                "es" to "Español",
-                                "vi" to "Tiếng Việt"
-                            ).forEach { (code, label) ->
-                                val isSelected = appLanguage == code
-                                Surface(
-                                    onClick = { viewModel.setAppLanguage(code) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                    border = if (isSelected) androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                                Box(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("lang_quick_btn_$code")
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.errorContainer),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(
-                                        modifier = Modifier.padding(vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.Block,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(stringResource(R.string.blocked_users_manager), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                    Text(stringResource(R.string.blocked_users_manager_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                    Text(stringResource(R.string.auto_purge_messages), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(R.string.auto_purge_messages_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    val purgeOptions = listOf(
+                        "OFF" to "Off",
+                        "24_HOURS" to "24h",
+                        "7_DAYS" to "7d",
+                        "30_DAYS" to "30d",
+                        "90_DAYS" to "90d"
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        purgeOptions.forEach { (key, label) ->
+                            val isSelected = autoPurgeDuration == key
+                            Surface(
+                                onClick = {
+                                    viewModel.setAutoPurgeDuration(key)
+                                    purgeCountInfo = null
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                border = BorderStroke(
+                                    if (isSelected) 1.5.dp else 1.dp,
+                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("purge_option_$key")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
                             }
                         }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        OutlinedButton(
-                            onClick = { showLanguageDialog = true },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("open_all_languages_dialog_btn"),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Select from 68 Supported Languages…")
-                        }
                     }
-                }
 
-                // Preferences & Sound Settings Card
-                val isSoundEnabled by viewModel.isSoundNotificationsEnabled.collectAsStateWithLifecycle()
-                val isHapticEnabled by viewModel.isHapticEnabled.collectAsStateWithLifecycle()
-                val isPowerSaverEnabled by viewModel.isPowerSaverEnabled.collectAsStateWithLifecycle()
-                val isOverlayVisible by viewModel.isDiagnosticOverlayVisible.collectAsStateWithLifecycle()
-                val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Preferences & Feedback", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        
-                        // Theme Switcher Row
-                        Text("Theme Style Mode", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                    if (autoPurgeDuration != "OFF") {
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            listOf("SYSTEM" to "System", "LIGHT" to "Light", "DARK" to "Dark").forEach { (mode, label) ->
-                                val isSelected = themeMode == mode
-                                val containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
-                                val contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                                val borderStroke = if (isSelected) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-
-                                Surface(
-                                    onClick = { viewModel.setThemeMode(mode) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("theme_btn_$mode"),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = containerColor,
-                                    border = borderStroke
-                                ) {
-                                    Box(
-                                        modifier = Modifier.padding(vertical = 10.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = contentColor
-                                        )
+                            TextButton(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        val deleted = viewModel.purgeOldMessages(autoPurgeDuration)
+                                        purgeCountInfo = "Purged $deleted message(s)"
                                     }
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                TEXT_ROW_LABEL_SOUND("Notification Sounds")
-                            }
-                            Switch(
-                                checked = isSoundEnabled,
-                                onCheckedChange = { viewModel.setSoundNotificationsEnabled(it) },
-                                modifier = Modifier.testTag("sound_notifications_switch")
-                            )
-                        }
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Haptic Feedback (Vibration)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                                Text("Vibrate motor on incoming messages & file transfers", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Switch(
-                                checked = isHapticEnabled,
-                                onCheckedChange = { viewModel.setHapticEnabled(it) },
-                                modifier = Modifier.testTag("haptic_feedback_switch")
-                            )
-                        }
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Battery Saver P2P Mode", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                                Text("Throttle beacon broadcasts to save battery during background search", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Switch(
-                                checked = isPowerSaverEnabled,
-                                onCheckedChange = { viewModel.setPowerSaverEnabled(it) },
-                                modifier = Modifier.testTag("power_saver_switch")
-                            )
-                        }
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Real-Time Diagnostic Overlay", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                                Text("Display live transfer speeds and network stats on home screen", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Switch(
-                                checked = isOverlayVisible,
-                                onCheckedChange = { viewModel.toggleDiagnosticOverlay() },
-                                modifier = Modifier.testTag("diagnostic_overlay_switch")
-                            )
-                        }
-                    }
-                }
-
-                // Profile QR & Scanner Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.QrCode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Profile QR & Pairing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = { showShareQrDialog = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("show_qr_button")
+                                },
+                                modifier = Modifier.testTag("run_purge_now_button")
                             ) {
-                                Icon(Icons.Default.QrCode, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Share QR")
+                                Text("Purge Now", style = MaterialTheme.typography.labelMedium)
                             }
-                            OutlinedButton(
-                                onClick = { showScannerDialog = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("scan_qr_button")
-                            ) {
-                                Icon(Icons.Default.QrCodeScanner, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Scan QR")
+                            if (purgeCountInfo != null) {
+                                Text(
+                                    text = purgeCountInfo.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
                     }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                    SettingToggleRow(
+                        title = stringResource(R.string.auto_archive_chats),
+                        subtitle = stringResource(R.string.auto_archive_chats_desc),
+                        checked = isAutoArchiveEnabled,
+                        onCheckedChange = { viewModel.setAutoArchiveEnabled(it) },
+                        testTag = "auto_archive_switch"
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                    OutlinedButton(
+                        onClick = { showClearDialog = true },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("clear_history_button")
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.clear_all_chat_history))
+                    }
                 }
 
-                // Custom Daily Data Transfer Volume Chart
+                // 5. Daily Data Transfer Chart
                 DailyDataTransferChart(viewModel = viewModel)
 
-                // Firebase Free Services & Telemetry Card
-                val isFirebaseActive by viewModel.isFirebaseActive.collectAsStateWithLifecycle()
-                val firebaseEventsLog by viewModel.firebaseEventsLog.collectAsStateWithLifecycle()
-                val remoteConfigStatus by viewModel.remoteConfigStatus.collectAsStateWithLifecycle()
-                var testEventStatus by remember { mutableStateOf<String?>(null) }
-
+                // 6. Collapsible Developer, Network & Firebase Diagnostics Section
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showDeveloperSection = !showDeveloperSection }
+                                .testTag("developer_diagnostics_toggle"),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Firebase Services & Telemetry", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isFirebaseActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, if (isFirebaseActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
-                            ) {
-                                Text(
-                                    text = if (isFirebaseActive) "● Active" else "○ Local Fallback",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isFirebaseActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    fontWeight = FontWeight.Bold
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.DeveloperMode,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
                                 )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Integrated Services Status Chips
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(
-                                "Analytics" to "📊 Live",
-                                "Crashlytics" to "🛡️ Ready",
-                                "Performance" to "⚡ Tracing",
-                                "RemoteConfig" to "⚙️ Synced"
-                            ).forEach { (service, badge) ->
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(text = badge, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                        Text(text = service, style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Text(
-                            text = "Remote Config: $remoteConfigStatus",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    viewModel.testFirebaseDiagnostics()
-                                    testEventStatus = "Logged diagnostic event & test exception to Crashlytics"
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("test_firebase_diagnostic_button"),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Default.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Test Telemetry", fontSize = 12.sp)
-                            }
-
-                            OutlinedButton(
-                                onClick = {
-                                    viewModel.refreshRemoteConfig()
-                                    testEventStatus = "Triggered Remote Config refresh"
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("refresh_remote_config_button"),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Sync Config", fontSize = 12.sp)
-                            }
-                        }
-
-                        if (testEventStatus != null) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = testEventStatus ?: "",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        if (firebaseEventsLog.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text("Recent Telemetry Events Stream:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                                border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(8.dp)) {
-                                    firebaseEventsLog.take(4).forEach { entry ->
-                                        Text(
-                                            text = entry,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Dynamic Firebase Remote Config Feature Flags Management
-                RemoteConfigFeatureControlCard(viewModel = viewModel)
-
-                // App Health & Diagnostics (Firebase Analytics & Crashlytics Integration)
-                AppHealthDiagnosticCard(viewModel = viewModel)
-
-                // Network & Subnet Diagnostics Card
-                val networkStatus by viewModel.networkStatus.collectAsStateWithLifecycle()
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Network & Wi-Fi Subnet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (networkStatus.isConnected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
-                            ) {
-                                Text(
-                                    text = if (networkStatus.isConnected) "● Connected" else "○ Offline",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (networkStatus.isConnected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("Active Interface: ${networkStatus.networkName}", style = MaterialTheme.typography.bodyMedium)
-                        Text("Local IP Address: ${networkStatus.localIp}", style = MaterialTheme.typography.bodyMedium)
-                        Text("Local Subnet: ${networkStatus.subnetPrefix}.*", style = MaterialTheme.typography.bodyMedium)
-                        Text("P2P Ports: TCP 8888 (Messaging/Files) • UDP 8889 (Discovery)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = { viewModel.triggerDiscoveryRefresh() },
-                            modifier = Modifier.testTag("rescan_network_settings_btn"),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Re-scan Local Subnet Peers")
-                        }
-                    }
-                }
-
-                // WorkManager Background Sync Persistence Card
-                val isBackgroundSyncEnabled by viewModel.isBackgroundSyncEnabled.collectAsStateWithLifecycle()
-                val lastBackgroundSync by viewModel.lastBackgroundSync.collectAsStateWithLifecycle()
-                var syncFeedbackMsg by remember { mutableStateOf<String?>(null) }
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("WorkManager Background Sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            "Persists P2P presence discovery in the background and delivers queued scheduled messages while respecting battery constraints.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Background P2P Sync Handler", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    text = if (lastBackgroundSync != null) "Last sync: $lastBackgroundSync" else "Periodic sync scheduled every 15 min",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = isBackgroundSyncEnabled,
-                                onCheckedChange = { viewModel.setBackgroundSyncEnabled(it) },
-                                modifier = Modifier.testTag("background_sync_switch")
-                            )
-                        }
-
-                        if (isBackgroundSyncEnabled) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        viewModel.triggerImmediateBackgroundSync()
-                                        syncFeedbackMsg = "Triggered expedited background sync worker"
-                                    },
-                                    modifier = Modifier.testTag("trigger_background_sync_btn"),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Trigger Sync Now", style = MaterialTheme.typography.labelMedium)
-                                }
-                                if (syncFeedbackMsg != null) {
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
                                     Text(
-                                        text = syncFeedbackMsg ?: "",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
+                                        text = stringResource(R.string.network_developer_diagnostics),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.network_developer_diagnostics_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-                        }
-                    }
-                }
-
-                // Data Management Card (with Auto-Purge & Auto-Archive)
-                val isAutoArchiveEnabled by viewModel.isAutoArchiveEnabled.collectAsStateWithLifecycle()
-                val autoPurgeDuration by viewModel.autoPurgeDuration.collectAsStateWithLifecycle()
-                val coroutineScope = rememberCoroutineScope()
-                var purgeCountInfo by remember { mutableStateOf<String?>(null) }
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Data Management & Retention", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // Auto-Purge Setting
-                        Text("Auto-Purge Expired Messages", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "Automatically delete local messages older than the selected retention window for increased privacy.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        val purgeOptions = listOf(
-                            "OFF" to "Off",
-                            "24_HOURS" to "24 Hours",
-                            "7_DAYS" to "7 Days",
-                            "30_DAYS" to "30 Days",
-                            "90_DAYS" to "90 Days"
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            purgeOptions.forEach { (key, label) ->
-                                val isSelected = autoPurgeDuration == key
-                                Surface(
-                                    onClick = {
-                                        viewModel.setAutoPurgeDuration(key)
-                                        purgeCountInfo = null
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                    border = if (isSelected) androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("purge_option_$key")
-                                ) {
-                                    Box(
-                                        modifier = Modifier.padding(vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                }
-                            }
+                            Icon(
+                                imageVector = if (showDeveloperSection) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (showDeveloperSection) "Collapse" else "Expand",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
 
-                        if (autoPurgeDuration != "OFF") {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                        AnimatedVisibility(visible = showDeveloperSection) {
+                            Column(
+                                modifier = Modifier.padding(top = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                TextButton(
-                                    onClick = {
-                                        coroutineScope.launch {
-                                            val deleted = viewModel.purgeOldMessages(autoPurgeDuration)
-                                            purgeCountInfo = "Purged $deleted message(s) older than selected period."
+                                HorizontalDivider()
+
+                                // Network & Subnet Diagnostics
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Network & Wi-Fi Subnet", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (networkStatus.isConnected) SuccessGreen.copy(alpha = 0.16f) else MaterialTheme.colorScheme.errorContainer
+                                        ) {
+                                            Text(
+                                                text = if (networkStatus.isConnected) "● Connected" else "○ Offline",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (networkStatus.isConnected) SuccessGreen else MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         }
-                                    },
-                                    modifier = Modifier.testTag("run_purge_now_button")
-                                ) {
-                                    Text("Purge Now (${purgeOptions.find { it.first == autoPurgeDuration }?.second})", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    Text("Interface: ${networkStatus.networkName}", fontFamily = MonoFontFamily, fontSize = 12.sp)
+                                    Text("Local IP: ${networkStatus.localIp} (${networkStatus.subnetPrefix}.*)", fontFamily = MonoFontFamily, fontSize = 12.sp)
+                                    Text("Ports: TCP 8888 · UDP 8889", fontFamily = MonoFontFamily, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("mDNS (NSD): $nsdStatus", fontFamily = MonoFontFamily, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    OutlinedButton(
+                                        onClick = { viewModel.triggerDiscoveryRefresh() },
+                                        modifier = Modifier.testTag("rescan_network_settings_btn"),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Re-scan Local Subnet Peers")
+                                    }
                                 }
-                                if (purgeCountInfo != null) {
-                                    Text(
-                                        text = purgeCountInfo ?: "",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
+
+                                HorizontalDivider()
+
+                                // WorkManager Background Sync
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SettingToggleRow(
+                                        title = "WorkManager Background Sync",
+                                        subtitle = if (lastBackgroundSync != null) "Last sync: $lastBackgroundSync" else "Periodic sync every 15 min",
+                                        checked = isBackgroundSyncEnabled,
+                                        onCheckedChange = { viewModel.setBackgroundSyncEnabled(it) },
+                                        testTag = "background_sync_switch"
                                     )
+                                    if (isBackgroundSyncEnabled) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    viewModel.triggerImmediateBackgroundSync()
+                                                    syncFeedbackMsg = "Sync worker queued"
+                                                },
+                                                modifier = Modifier.testTag("trigger_background_sync_btn"),
+                                                shape = RoundedCornerShape(10.dp)
+                                            ) {
+                                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Trigger Sync Now", style = MaterialTheme.typography.labelMedium)
+                                            }
+                                            if (syncFeedbackMsg != null) {
+                                                Text(
+                                                    text = syncFeedbackMsg.orEmpty(),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
+
+                                HorizontalDivider()
+
+                                // Firebase Services & Telemetry
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Firebase Telemetry", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = if (isFirebaseActive) "● Active" else "○ Local Fallback",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isFirebaseActive) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Text(
+                                        text = "Remote Config: $remoteConfigStatus",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                viewModel.testFirebaseDiagnostics()
+                                                testEventStatus = "Logged diagnostic event"
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("test_firebase_diagnostic_button"),
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Icon(Icons.Default.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Test Event", fontSize = 12.sp)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                viewModel.refreshRemoteConfig()
+                                                testEventStatus = "Remote Config refresh triggered"
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("refresh_remote_config_button"),
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Sync Config", fontSize = 12.sp)
+                                        }
+                                    }
+                                    if (testEventStatus != null) {
+                                        Text(
+                                            text = testEventStatus.orEmpty(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    if (firebaseEventsLog.isNotEmpty()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.padding(10.dp)) {
+                                                firebaseEventsLog.take(4).forEach { entry ->
+                                                    Text(
+                                                        text = entry,
+                                                        fontFamily = MonoFontFamily,
+                                                        fontSize = 10.sp,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                RemoteConfigFeatureControlCard(viewModel = viewModel)
+                                AppHealthDiagnosticCard(viewModel = viewModel)
                             }
-                        }
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-                        
-                        // Auto Archive Toggle
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Auto-Archive Old Chats", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                                Text("Automatically move chats with no activity for 30 days to archive", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Switch(
-                                checked = isAutoArchiveEnabled,
-                                onCheckedChange = { viewModel.setAutoArchiveEnabled(it) },
-                                modifier = Modifier.testTag("auto_archive_switch")
-                            )
-                        }
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                        OutlinedButton(
-                            onClick = { showClearDialog = true },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.testTag("clear_history_button")
-                        ) {
-                            Icon(Icons.Default.Delete, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Clear All Chat History")
                         }
                     }
                 }
@@ -853,8 +876,8 @@ fun SettingsScreen(
     if (showClearDialog) {
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
-            title = { Text("Clear Chat History") },
-            text = { Text("Are you sure you want to delete all stored messages? This action cannot be undone.") },
+            title = { Text(stringResource(R.string.clear_chat)) },
+            text = { Text(stringResource(R.string.clear_history_confirm_desc)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -864,12 +887,12 @@ fun SettingsScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.testTag("confirm_clear_button")
                 ) {
-                    Text("Delete")
+                    Text(stringResource(R.string.delete))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearDialog = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.cancel))
                 }
             }
         )
@@ -879,15 +902,18 @@ fun SettingsScreen(
         ShareProfileDialog(
             myName = uiState.myName,
             localIp = uiState.localIp,
+            publicKeyBase64 = viewModel.myPublicKeyBase64,
+            shortFingerprint = viewModel.myShortFingerprint,
             onDismiss = { showShareQrDialog = false }
         )
     }
 
     if (showScannerDialog) {
         QrScannerDialog(
+            actionLaunchers = actionLaunchers,
             onDismiss = { showScannerDialog = false },
-            onPeerScanned = { ip, name ->
-                viewModel.addManualPeer(ip, name)
+            onPeerScanned = { ip, name, pubKey ->
+                viewModel.connectToPeerFromQrScan(ip, name, pubKey)
             }
         )
     }
@@ -904,58 +930,92 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun TEXT_ROW_LABEL_SOUND(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-    Text("Play sound effects on incoming messages & file transfers", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun SettingsSectionCard(
+    content: @Composable () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag)
+        )
+    }
 }
 
 @Composable
 fun DailyDataTransferChart(viewModel: ChatViewModel) {
-    val stats = remember { viewModel.getDailyDataStats() }
+    val totalSent by viewModel.totalBytesSent.collectAsStateWithLifecycle()
+    val totalRecv by viewModel.totalBytesReceived.collectAsStateWithLifecycle()
+    val stats = remember(totalSent, totalRecv) { viewModel.getDailyDataStats() }
     val maxVal = remember(stats) {
         val highest = stats.maxOfOrNull { maxOf(it.second.first, it.second.second) } ?: 1000000L
         if (highest <= 0L) 1000000L else highest
     }
 
-    var selectedDayIndex by remember { mutableStateOf(-1) }
+    var selectedDayIndex by remember { mutableIntStateOf(-1) }
 
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Daily Network Data Transfer",
+                text = stringResource(R.string.daily_network_transfer),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Weekly view of sent & received volume",
+                text = stringResource(R.string.daily_network_transfer_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Graph Area
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(160.dp)
-                    .padding(horizontal = 8.dp),
+                    .height(140.dp)
+                    .padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
                 stats.forEachIndexed { index, (dayLabel, data) ->
                     val sentBytes = data.first
                     val recvBytes = data.second
-
-                    val sentRatio = if (sentBytes > 0) maxOf(0.04f, sentBytes.toFloat() / maxVal) else 0f
-                    val recvRatio = if (recvBytes > 0) maxOf(0.04f, recvBytes.toFloat() / maxVal) else 0f
-
+                    val sentRatio = if (sentBytes > 0) maxOf(0.06f, sentBytes.toFloat() / maxVal) else 0.03f
+                    val recvRatio = if (recvBytes > 0) maxOf(0.06f, recvBytes.toFloat() / maxVal) else 0.03f
                     val isSelected = selectedDayIndex == index
 
                     Column(
@@ -963,9 +1023,7 @@ fun DailyDataTransferChart(viewModel: ChatViewModel) {
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                selectedDayIndex = if (isSelected) -1 else index
-                            },
+                            .clickable { selectedDayIndex = if (isSelected) -1 else index },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom
                     ) {
@@ -973,49 +1031,37 @@ fun DailyDataTransferChart(viewModel: ChatViewModel) {
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .padding(horizontal = 1.dp),
+                                .padding(horizontal = 2.dp),
                             verticalAlignment = Alignment.Bottom,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            // Sent Bar
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(sentRatio)
-                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                                     .background(
-                                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                                            colors = listOf(
-                                                MaterialTheme.colorScheme.primary,
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                                            )
-                                        )
+                                        if (sentBytes > 0) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outlineVariant
                                     )
                             )
                             Spacer(modifier = Modifier.width(2.dp))
-                            // Received Bar
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(recvRatio)
-                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                                     .background(
-                                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                                            colors = listOf(
-                                                MaterialTheme.colorScheme.tertiary,
-                                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)
-                                            )
-                                        )
+                                        if (recvBytes > 0) MaterialTheme.colorScheme.secondary
+                                        else MaterialTheme.colorScheme.outlineVariant
                                     )
                             )
                         }
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = dayLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -1024,40 +1070,37 @@ fun DailyDataTransferChart(viewModel: ChatViewModel) {
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Detail panel on tap
-            if (selectedDayIndex != -1 && selectedDayIndex < stats.size) {
+            if (selectedDayIndex in stats.indices) {
                 val dayData = stats[selectedDayIndex]
-                val sentFormatted = formatSize(dayData.second.first)
-                val recvFormatted = formatSize(dayData.second.second)
-                
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = "Stats for: ${dayData.first}",
-                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            text = dayData.first,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "📤 Sent: $sentFormatted",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "📥 Received: $recvFormatted",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.tertiary
-                            )
-                        }
+                        Text(
+                            text = "↑ ${formatSize(dayData.second.first)}",
+                            fontFamily = MonoFontFamily,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "↓ ${formatSize(dayData.second.second)}",
+                            fontFamily = MonoFontFamily,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
                     }
                 }
             } else {
@@ -1066,32 +1109,13 @@ fun DailyDataTransferChart(viewModel: ChatViewModel) {
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text("Sent", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    
-                    Spacer(modifier = Modifier.width(12.dp))
-                    
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(MaterialTheme.colorScheme.tertiary)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondary))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text("Received", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "(Tap bars for stats)",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = MaterialTheme.colorScheme.outline
-                    )
                 }
             }
         }
@@ -1101,8 +1125,8 @@ fun DailyDataTransferChart(viewModel: ChatViewModel) {
 private fun formatSize(bytes: Long): String {
     if (bytes <= 0) return "0 B"
     val units = listOf("B", "KB", "MB", "GB", "TB")
-    val digitGroups = (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt()
-    return String.format(java.util.Locale.US, "%.1f %s", bytes / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
+    val digitGroups = (log10(bytes.toDouble()) / log10(1024.0)).toInt().coerceIn(0, units.lastIndex)
+    return String.format(Locale.US, "%.1f %s", bytes / 1024.0.pow(digitGroups.toDouble()), units[digitGroups])
 }
 
 val ALL_LANGUAGES = listOf(
@@ -1111,6 +1135,7 @@ val ALL_LANGUAGES = listOf(
     "am" to ("Amharic" to "አማርኛ"),
     "ar" to ("Arabic" to "العربية"),
     "az" to ("Azerbaijani" to "Azərbaycan"),
+    "be" to ("Belarusian" to "Беларуская"),
     "bg" to ("Bulgarian" to "Български"),
     "bn" to ("Bengali" to "বাংলা"),
     "bs" to ("Bosnian" to "Bosanski"),
@@ -1122,6 +1147,7 @@ val ALL_LANGUAGES = listOf(
     "en" to ("English" to "English"),
     "es" to ("Spanish" to "Español"),
     "et" to ("Estonian" to "Eesti"),
+    "eu" to ("Basque" to "Euskara"),
     "fa" to ("Persian" to "فارسی"),
     "fi" to ("Finnish" to "Suomi"),
     "fr" to ("French" to "Français"),
@@ -1137,6 +1163,7 @@ val ALL_LANGUAGES = listOf(
     "it" to ("Italian" to "Italiano"),
     "ja" to ("Japanese" to "日本語"),
     "ka" to ("Georgian" to "ქართული"),
+    "kk" to ("Kazakh" to "Қазақ тілі"),
     "km" to ("Khmer" to "ភាសាខ្មែរ"),
     "kn" to ("Kannada" to "ಕನ್ನಡ"),
     "ko" to ("Korean" to "한국어"),
@@ -1150,9 +1177,10 @@ val ALL_LANGUAGES = listOf(
     "mr" to ("Marathi" to "मराठी"),
     "ms" to ("Malay" to "Bahasa Melayu"),
     "my" to ("Burmese" to "မြန်မာဘာသာ"),
-    "nb" to ("Norwegian" to "Norsk Bokmål"),
+    "nb" to ("Norwegian Bokmål" to "Norsk Bokmål"),
     "ne" to ("Nepali" to "नेपाली"),
     "nl" to ("Dutch" to "Nederlands"),
+    "no" to ("Norwegian" to "Norsk"),
     "pa" to ("Punjabi" to "ਪੰਜਾਬੀ"),
     "pl" to ("Polish" to "Polski"),
     "pt" to ("Portuguese" to "Português"),
@@ -1174,7 +1202,8 @@ val ALL_LANGUAGES = listOf(
     "ur" to ("Urdu" to "اردو"),
     "uz" to ("Uzbek" to "Oʻzbekcha"),
     "vi" to ("Vietnamese" to "Tiếng Việt"),
-    "zh" to ("Chinese" to "中文")
+    "zh-CN" to ("Chinese (Simplified)" to "简体中文"),
+    "zh-TW" to ("Chinese (Traditional)" to "繁體中文")
 )
 
 @Composable
@@ -1190,8 +1219,8 @@ fun LanguageSelectionDialog(
         } else {
             ALL_LANGUAGES.filter {
                 it.first.contains(searchQuery, ignoreCase = true) ||
-                it.second.first.contains(searchQuery, ignoreCase = true) ||
-                it.second.second.contains(searchQuery, ignoreCase = true)
+                    it.second.first.contains(searchQuery, ignoreCase = true) ||
+                    it.second.second.contains(searchQuery, ignoreCase = true)
             }
         }
     }
@@ -1210,13 +1239,14 @@ fun LanguageSelectionDialog(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search 68 languages...") },
+                    placeholder = { Text("Search ${ALL_LANGUAGES.size - 1} languages...") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("language_search_input")
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                androidx.compose.foundation.lazy.LazyColumn(
+                LazyColumn(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -1244,12 +1274,12 @@ fun LanguageSelectionDialog(
                                         text = nativeName,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = if (code == "SYSTEM") "Auto select language after system settings" else "$englishName ($code)",
+                                        text = if (code == "SYSTEM") "Follow device system locale" else "$englishName ($code)",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 if (isSelected) {

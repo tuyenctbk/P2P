@@ -9,7 +9,12 @@ import kotlinx.coroutines.flow.asStateFlow
 
 class AudioNotifier(private val context: Context) {
     private var toneGenerator: ToneGenerator? = null
-    private val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+    private val vibrator: android.os.Vibrator? = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager)?.defaultVibrator
+    } else {
+        @Suppress("DEPRECATION")
+        context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+    }
     private val prefs = context.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
 
     private val _isSoundEnabled = MutableStateFlow(prefs.getBoolean("sound_enabled", true))
@@ -26,6 +31,11 @@ class AudioNotifier(private val context: Context) {
         }
     }
 
+    fun syncPreferences(soundEnabled: Boolean, hapticEnabled: Boolean) {
+        _isSoundEnabled.value = soundEnabled
+        _isHapticEnabled.value = hapticEnabled
+    }
+
     fun setSoundEnabled(enabled: Boolean) {
         _isSoundEnabled.value = enabled
         prefs.edit().putBoolean("sound_enabled", enabled).apply()
@@ -40,10 +50,10 @@ class AudioNotifier(private val context: Context) {
         if (!_isHapticEnabled.value) return
         try {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                vibrator?.vibrate(android.os.VibrationEffect.createOneShot(120, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                vibrator?.vibrate(android.os.VibrationEffect.createOneShot(80, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
             } else {
                 @Suppress("DEPRECATION")
-                vibrator?.vibrate(120)
+                vibrator?.vibrate(80)
             }
         } catch (e: Exception) {}
     }
