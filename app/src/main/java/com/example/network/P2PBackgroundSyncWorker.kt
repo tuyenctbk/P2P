@@ -64,28 +64,44 @@ class P2PBackgroundSyncWorker(
             if (pendingScheduled.isNotEmpty()) {
                 Log.i(TAG, "Background sync: Processing ${pendingScheduled.size} pending scheduled messages")
                 val activePeers = chatDao.getAllPeersList().filter { !it.isBlocked }
-                val p2pManager = P2PNetworkManager(appContext)
-                
-                for (msg in pendingScheduled) {
-                    if (msg.peerAddress == "127.0.0.2") {
-                        chatDao.updateMessageStatusAndTimestamp(msg.id, "DELIVERED", System.currentTimeMillis())
-                    } else if (msg.peerAddress == "GROUP") {
-                        var anySent = false
-                        for (peer in activePeers) {
-                            if (peer.address != "GROUP" && peer.address != "127.0.0.2") {
-                                val ok = p2pManager.sendMessage(peer.address, msg.text, nickname, msg.attachmentType, msg.attachmentData)
-                                if (ok) anySent = true
+                val p2pManager = P2PNetworkManager(appContext, startListeners = false)
+
+                try {
+                    for (msg in pendingScheduled) {
+                        val sendTimestamp = System.currentTimeMillis()
+                        if (msg.peerAddress == "GROUP") {
+                            var anySent = false
+                            for (peer in activePeers) {
+                                if (peer.address != "GROUP") {
+                                    val ok = p2pManager.sendMessage(
+                                        targetIp = peer.address,
+                                        text = msg.text,
+                                        myName = nickname,
+                                        attachmentType = msg.attachmentType,
+                                        attachmentData = msg.attachmentData,
+                                        messageTimestamp = sendTimestamp
+                                    )
+                                    if (ok) anySent = true
+                                }
+                            }
+                            chatDao.updateMessageStatusAndTimestamp(msg.id, if (anySent) "DELIVERED" else "SENT", sendTimestamp)
+                        } else {
+                            val sent = p2pManager.sendMessage(
+                                targetIp = msg.peerAddress,
+                                text = msg.text,
+                                myName = nickname,
+                                attachmentType = msg.attachmentType,
+                                attachmentData = msg.attachmentData,
+                                messageTimestamp = sendTimestamp
+                            )
+                            if (sent) {
+                                chatDao.updateMessageStatusAndTimestamp(msg.id, "DELIVERED", sendTimestamp)
                             }
                         }
-                        chatDao.updateMessageStatusAndTimestamp(msg.id, if (anySent) "DELIVERED" else "SENT", System.currentTimeMillis())
-                    } else {
-                        val sent = p2pManager.sendMessage(msg.peerAddress, msg.text, nickname, msg.attachmentType, msg.attachmentData)
-                        if (sent) {
-                            chatDao.updateMessageStatusAndTimestamp(msg.id, "DELIVERED", System.currentTimeMillis())
-                        }
                     }
+                } finally {
+                    p2pManager.stop()
                 }
-                p2pManager.stop()
             }
 
             // 3. Automated auto-purge retention maintenance
@@ -137,19 +153,18 @@ class P2PBackgroundSyncWorker(
     }
 
     private fun broadcastBackgroundPresencePulse(myName: String) {
+        val socket = try {
+            DatagramSocket().apply {
+                broadcast = true
+                soTimeout = 1500
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed opening UDP socket for background presence: ${e.message}")
+            return
+        }
         try {
-            val socket = DatagramSocket()
-            socket.broadcast = true
-            socket.soTimeout = 1500
-            val json = org.json.JSONObject().apply {
-                put("type", "PRESENCE")
-                put("senderName", myName)
-                put("presenceState", "ONLINE")
-                put("isBackgroundSync", true)
-                put("timestamp", System.currentTimeMillis())
-            }.toString()
-
-            val bytes = json.toByteArray(Charsets.UTF_8)
+            val beaconPayload = "P2P_BEACON:$myName:ONLINE:100"
+            val bytes = beaconPayload.toByteArray(Charsets.UTF_8)
             val packet = DatagramPacket(
                 bytes,
                 bytes.size,
@@ -157,9 +172,10 @@ class P2PBackgroundSyncWorker(
                 8889
             )
             socket.send(packet)
-            socket.close()
         } catch (e: Exception) {
             Log.w(TAG, "Failed sending background presence UDP packet: ${e.message}")
+        } finally {
+            try { socket.close() } catch (ignored: Exception) {}
         }
     }
 }
@@ -187,7 +203,7 @@ object P2PBackgroundSyncScheduler {
 
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             P2PBackgroundSyncWorker.PERIODIC_WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             periodicRequest
         )
     }

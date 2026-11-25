@@ -12,5 +12,7 @@ data class ChatPeer(
     val presenceState: String = "ONLINE", // ONLINE, TYPING, OFFLINE
     val latencyMs: Long = 0L,
     val isBlocked: Boolean = false,
-    val isArchived: Boolean = false
+    val isArchived: Boolean = false,
+    val publicKeyBase64: String = "",
+    val isKeyVerified: Boolean = false
 )

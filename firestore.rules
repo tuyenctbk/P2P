@@ -1,0 +1,129 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything not explicitly permitted
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Validation blueprint for UsageQuota documents
+    function isValidUsageQuota(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.dateIso is string &&
+             data.dateIso.size() >= 7 &&
+             data.dateIso.size() <= 16 &&
+             data.dateIso.matches('^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$') &&
+             data.chatUsed is int && data.chatUsed >= 0 && data.chatUsed <= 10000 &&
+             data.audioUsed is int && data.audioUsed >= 0 && data.audioUsed <= 10000 &&
+             data.visionUsed is int && data.visionUsed >= 0 && data.visionUsed <= 10000 &&
+             data.studioUsed is int && data.studioUsed >= 0 && data.studioUsed <= 10000 &&
+             data.bonusGraceCredits is int && data.bonusGraceCredits >= 0 && data.bonusGraceCredits <= 30 &&
+             data.graceClaimed is bool &&
+             data.ecoLiteMode is bool &&
+             data.fallbackCascadeCount is int && data.fallbackCascadeCount >= 0 && data.fallbackCascadeCount <= 10000;
+    }
+
+    match /users/{userId}/usageQuota/{periodId} {
+      allow get: if isOwner(userId) && isValidId(periodId);
+      allow list: if isOwner(userId);
+
+      // CREATE: Full initialization schema with server timestamps & owner lock
+      allow create: if isOwner(userId) &&
+                       isValidId(periodId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'dateIso', 'chatUsed', 'audioUsed', 'visionUsed',
+                         'studioUsed', 'bonusGraceCredits', 'graceClaimed',
+                         'ecoLiteMode', 'fallbackCascadeCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'dateIso', 'chatUsed', 'audioUsed', 'visionUsed',
+                         'studioUsed', 'bonusGraceCredits', 'graceClaimed',
+                         'ecoLiteMode', 'fallbackCascadeCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUsageQuota(incoming()) &&
+                       incoming().bonusGraceCredits <= 3 &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time;
+
+      // UPDATE: Wrapped by validation blueprint + immutable fields + action-based affectedKeys allowlists
+      allow update: if isOwner(userId) &&
+                       isValidId(periodId) &&
+                       isValidUsageQuota(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       (
+                         // Action 1: Record usage, refund failed call, or increment fallback cascade
+                         (
+                           incoming().dateIso == existing().dateIso &&
+                           incoming().bonusGraceCredits == existing().bonusGraceCredits &&
+                           incoming().graceClaimed == existing().graceClaimed &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'chatUsed', 'audioUsed', 'visionUsed', 'studioUsed',
+                             'fallbackCascadeCount', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: Toggle Eco Lite Mode preference
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'ecoLiteMode', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 3: Claim one-time daily +3 Grace Credits
+                         (
+                           !existing().graceClaimed &&
+                           incoming().graceClaimed == true &&
+                           incoming().bonusGraceCredits <= existing().bonusGraceCredits + 3 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'bonusGraceCredits', 'graceClaimed', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 4: Automatic new-period rollover reset (preserves ecoLiteMode)
+                         (
+                           incoming().dateIso != existing().dateIso &&
+                           incoming().chatUsed == 0 &&
+                           incoming().audioUsed == 0 &&
+                           incoming().visionUsed == 0 &&
+                           incoming().studioUsed == 0 &&
+                           incoming().bonusGraceCredits == 0 &&
+                           incoming().graceClaimed == false &&
+                           incoming().fallbackCascadeCount == 0 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'dateIso', 'chatUsed', 'audioUsed', 'visionUsed', 'studioUsed',
+                             'bonusGraceCredits', 'graceClaimed', 'fallbackCascadeCount', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(periodId);
+    }
+  }
+}

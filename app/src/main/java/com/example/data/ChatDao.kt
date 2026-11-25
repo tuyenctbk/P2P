@@ -62,6 +62,15 @@ interface ChatDao {
     @Query("UPDATE chat_peers SET isArchived = :isArchived WHERE address = :address")
     suspend fun updatePeerArchivedStatus(address: String, isArchived: Boolean)
 
+    @Query("UPDATE chat_peers SET publicKeyBase64 = :publicKeyBase64, isKeyVerified = :isKeyVerified WHERE address = :address")
+    suspend fun updatePeerPublicKey(address: String, publicKeyBase64: String, isKeyVerified: Boolean)
+
+    @Query("UPDATE chat_peers SET isKeyVerified = :isKeyVerified WHERE address = :address")
+    suspend fun updatePeerKeyVerified(address: String, isKeyVerified: Boolean)
+
+    @Query("DELETE FROM chat_messages WHERE id = :id")
+    suspend fun deleteMessage(id: Long)
+
     @Query("DELETE FROM chat_messages")
     suspend fun clearMessages()
 

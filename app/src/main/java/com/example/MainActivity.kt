@@ -3,13 +3,23 @@ package com.example
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ai.attemptAutoSignIn
 import com.example.ui.navigation.P2PChatNavGraph
+import com.example.ui.rememberAppActionLaunchers
 import com.example.ui.theme.MyApplicationTheme
+import com.example.util.configureAppCheck
 import com.example.viewmodel.ChatViewModel
 
 class MainActivity : ComponentActivity() {
@@ -17,15 +27,32 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Configure Firebase App Check before Compose UI, ViewModels, or Firebase AI calls run.
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         handleIntent(intent)
         setContent {
+            // Initialize all ActivityResult launchers once at the top-level Activity entry point,
+            // outside wrapped locale contexts and nested NavHost/ChatScreen composables.
+            val actionLaunchers = rememberAppActionLaunchers(viewModel = viewModel)
+            val startupScope = rememberCoroutineScope()
+
+            LaunchedEffect(Unit) {
+                attemptAutoSignIn(
+                    context = this@MainActivity,
+                    credentialManager = CredentialManager.create(this@MainActivity),
+                    onAuthSuccess = { viewModel.onAuthSessionChanged() },
+                    onUnauthenticated = { viewModel.onAuthSessionChanged() },
+                    scope = startupScope
+                )
+            }
+
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             val remoteAccentColor by viewModel.remoteAccentColor.collectAsStateWithLifecycle()
             val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
-            val context = androidx.compose.ui.platform.LocalContext.current
+            val context = LocalContext.current
 
-            val currentLocale = androidx.compose.runtime.remember(appLanguage) {
+            val currentLocale = remember(appLanguage) {
                 if (appLanguage == "SYSTEM" || appLanguage.isEmpty()) {
                     java.util.Locale.getDefault()
                 } else {
@@ -33,7 +60,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val localizedContext = androidx.compose.runtime.remember(context, currentLocale) {
+            val localizedContext = remember(context, currentLocale) {
                 val config = android.content.res.Configuration(context.resources.configuration)
                 config.setLocale(currentLocale)
                 val localized = context.createConfigurationContext(config)
@@ -45,15 +72,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            androidx.compose.runtime.CompositionLocalProvider(
-                androidx.compose.ui.platform.LocalContext provides localizedContext,
-                androidx.activity.compose.LocalActivityResultRegistryOwner provides this@MainActivity
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalActivityResultRegistryOwner provides this@MainActivity
             ) {
                 MyApplicationTheme(
                     themeMode = themeMode,
                     accentColorHex = remoteAccentColor
                 ) {
-                    P2PChatNavGraph(viewModel = viewModel)
+                    P2PChatNavGraph(
+                        viewModel = viewModel,
+                        actionLaunchers = actionLaunchers
+                    )
                 }
             }
         }
@@ -70,8 +100,9 @@ class MainActivity : ComponentActivity() {
         if (data != null && data.scheme == "p2pconnect" && data.host == "add") {
             val ip = data.getQueryParameter("ip")
             val name = data.getQueryParameter("name") ?: "Scanned Peer"
+            val pubKey = data.getQueryParameter("pub")
             if (!ip.isNullOrBlank()) {
-                viewModel.addManualPeer(ip, name)
+                viewModel.handleDeepLinkPeer(ip, name, pubKey)
             }
         }
     }

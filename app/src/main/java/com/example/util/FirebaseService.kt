@@ -3,11 +3,10 @@ package com.example.util
 import android.content.Context
 import android.os.Bundle
 import android.util.Log
+import com.example.ai.AiModelConfig
 import com.google.firebase.FirebaseApp
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.appcheck.FirebaseAppCheck
-import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
-import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.google.firebase.perf.FirebasePerformance
 import com.google.firebase.perf.metrics.Trace
@@ -126,7 +125,7 @@ class FirebaseService(private val context: Context) {
                     crashlytics = FirebaseCrashlytics.getInstance().apply {
                         setCrashlyticsCollectionEnabled(true)
                         setCustomKey("app_module", "p2p_secure_chat")
-                        setCustomKey("build_version", "6.0")
+                        setCustomKey("build_version", com.example.BuildConfig.VERSION_NAME)
                         log("FirebaseService Crashlytics logging initialized successfully.")
                     }
                 } catch (e: Exception) {
@@ -165,7 +164,9 @@ class FirebaseService(private val context: Context) {
                             "enable_quick_reply" to true,
                             "enable_app_check_enforcement" to true,
                             "remote_banner_announcement" to "",
-                            "default_peer_name_prefix" to "Peer"
+                            "default_peer_name_prefix" to "Peer",
+                            "ai_primary_model" to AiModelConfig.PRIMARY_REASONING_MODEL,
+                            "ai_economy_model" to AiModelConfig.ECONOMY_LITE_MODEL
                         )
                         setDefaultsAsync(defaults)
                     }
@@ -177,7 +178,7 @@ class FirebaseService(private val context: Context) {
 
                 addEventLog("Firebase Suite (App Check, Analytics, Crashlytics, Perf, RemoteConfig) Ready")
             } else {
-                addEventLog("Firebase running with local mock fallback")
+                addEventLog("Firebase initialized with local configuration")
                 fallbackAppCheck()
             }
         } catch (e: Exception) {
@@ -189,24 +190,12 @@ class FirebaseService(private val context: Context) {
 
     private fun initializeAppCheck() {
         try {
+            // Preserve the authoritative App Check provider installed by configureAppCheck()
+            // in MainActivity.onCreate() without overwriting Debug/reCAPTCHA factories.
             appCheck = FirebaseAppCheck.getInstance()
-            // In Android dev/testing environment, install debug or play integrity provider
-            try {
-                appCheck?.installAppCheckProviderFactory(
-                    DebugAppCheckProviderFactory.getInstance()
-                )
-            } catch (e: Exception) {
-                try {
-                    appCheck?.installAppCheckProviderFactory(
-                        PlayIntegrityAppCheckProviderFactory.getInstance()
-                    )
-                } catch (ignored: Exception) {}
-            }
-
-            // Generate initial App Check token
             verifyTrafficIntegrity { result ->
                 if (result.isSuccess) {
-                    _appCheckStatus.value = "🛡️ Protected • reCAPTCHA Token Active (${result.tokenPrefix}...)"
+                    _appCheckStatus.value = "🛡️ Protected • App Check Active (${result.tokenPrefix}...)"
                     _isAppCheckVerified.value = true
                 } else {
                     fallbackAppCheck()
@@ -603,6 +592,10 @@ class FirebaseService(private val context: Context) {
             _maxAttachmentSizeMb.value = getRemoteConfigLong("max_attachment_size_mb", 10L)
             _discoveryIntervalMs.value = getRemoteConfigLong("p2p_discovery_interval_ms", 3000L)
             _remoteBannerAnnouncement.value = getRemoteConfigString("remote_banner_announcement", "")
+            AiModelConfig.applyRemoteConfigOverrides(
+                primaryModel = getRemoteConfigString("ai_primary_model", AiModelConfig.PRIMARY_REASONING_MODEL),
+                economyModel = getRemoteConfigString("ai_economy_model", AiModelConfig.ECONOMY_LITE_MODEL)
+            )
         } catch (e: Exception) {
             Log.w(tag, "Error syncing remote config values", e)
         }

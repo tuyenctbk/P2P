@@ -59,21 +59,32 @@ class BleDiscoveryManager(private val context: Context) {
         private const val TAG = "BleDiscoveryManager"
     }
 
+    private fun hasBluetoothPermission(permission: String): Boolean {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                permission
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
     fun startBleAdvertising(deviceName: String, localIp: String) {
         if (_isBleAdvertising.value) return
 
         val adapter = bluetoothAdapter
-        if (adapter == null || !adapter.isEnabled) {
-            _fallbackStatus.value = "BLE Fallback Active (Virtual Beacon Mode)"
+        if (adapter == null || !adapter.isEnabled || !hasBluetoothPermission(android.Manifest.permission.BLUETOOTH_ADVERTISE)) {
+            _fallbackStatus.value = "Wi-Fi LAN Discovery Active"
             _isBleAdvertising.value = true
-            Log.d(TAG, "Bluetooth hardware inactive, starting virtual BLE advertising beacon for $deviceName ($localIp)")
+            Log.d(TAG, "Bluetooth hardware or permission unavailable; relying on local Wi-Fi UDP discovery")
             return
         }
 
         try {
             bluetoothLeAdvertiser = adapter.bluetoothLeAdvertiser
             if (bluetoothLeAdvertiser == null) {
-                _fallbackStatus.value = "BLE Beacon Mode (Virtual)"
+                _fallbackStatus.value = "Wi-Fi LAN Discovery Active"
                 _isBleAdvertising.value = true
                 return
             }
@@ -100,18 +111,20 @@ class BleDiscoveryManager(private val context: Context) {
                 }
 
                 override fun onStartFailure(errorCode: Int) {
-                    _isBleAdvertising.value = true
-                    _fallbackStatus.value = "BLE Virtual Fallback Active"
-                    Log.w(TAG, "BLE advertising hardware start failed code=$errorCode, falling back to virtual beacon")
+                    _isBleAdvertising.value = false
+                    _fallbackStatus.value = "Wi-Fi LAN Fallback Active"
+                    Log.w(TAG, "BLE advertising hardware start failed code=$errorCode, falling back to LAN")
                 }
             }
 
             bluetoothLeAdvertiser?.startAdvertising(settings, data, advertiseCallback)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Missing BLE advertise permission", e)
+            _fallbackStatus.value = "Wi-Fi LAN Discovery Active"
         } catch (e: Exception) {
             Log.e(TAG, "Exception starting BLE advertising", e)
             P2PExceptionHandler.recordGeneralException(e, "BLE_ADVERTISE_START")
-            _isBleAdvertising.value = true
-            _fallbackStatus.value = "BLE Fallback Active"
+            _fallbackStatus.value = "Wi-Fi LAN Fallback Active"
         }
     }
 
@@ -119,10 +132,10 @@ class BleDiscoveryManager(private val context: Context) {
         if (_isBleScanning.value) return
 
         val adapter = bluetoothAdapter
-        if (adapter == null || !adapter.isEnabled) {
+        if (adapter == null || !adapter.isEnabled || !hasBluetoothPermission(android.Manifest.permission.BLUETOOTH_SCAN)) {
             _isBleScanning.value = true
-            _fallbackStatus.value = "BLE & Nearby Scanning Active (Virtual)"
-            Log.d(TAG, "BLE hardware inactive, virtual scanning active")
+            _fallbackStatus.value = "Wi-Fi LAN Scanning Active"
+            Log.d(TAG, "BLE hardware or permission unavailable; using Wi-Fi UDP discovery")
             return
         }
 
@@ -130,7 +143,7 @@ class BleDiscoveryManager(private val context: Context) {
             bluetoothLeScanner = adapter.bluetoothLeScanner
             if (bluetoothLeScanner == null) {
                 _isBleScanning.value = true
-                _fallbackStatus.value = "BLE & Nearby Scanning Active"
+                _fallbackStatus.value = "Wi-Fi LAN Scanning Active"
                 return
             }
 
@@ -152,21 +165,23 @@ class BleDiscoveryManager(private val context: Context) {
                 }
 
                 override fun onScanFailed(errorCode: Int) {
-                    _isBleScanning.value = true
-                    _fallbackStatus.value = "BLE Scanning Fallback Active"
-                    Log.w(TAG, "BLE scan failed error=$errorCode, using fallback")
+                    _isBleScanning.value = false
+                    _fallbackStatus.value = "Wi-Fi LAN Fallback Active"
+                    Log.w(TAG, "BLE scan failed error=$errorCode, using LAN fallback")
                 }
             }
 
             bluetoothLeScanner?.startScan(listOf(filter), settings, scanCallback)
             _isBleScanning.value = true
-            _fallbackStatus.value = "BLE & Nearby Scanning Active"
+            _fallbackStatus.value = "BLE & LAN Scanning Active"
             Log.d(TAG, "BLE scanning started successfully")
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Missing BLE scan permission", e)
+            _fallbackStatus.value = "Wi-Fi LAN Scanning Active"
         } catch (e: Exception) {
             Log.e(TAG, "Exception starting BLE scanning", e)
             P2PExceptionHandler.recordGeneralException(e, "BLE_SCAN_START")
-            _isBleScanning.value = true
-            _fallbackStatus.value = "BLE Scanning Active"
+            _fallbackStatus.value = "Wi-Fi LAN Scanning Active"
         }
     }
 

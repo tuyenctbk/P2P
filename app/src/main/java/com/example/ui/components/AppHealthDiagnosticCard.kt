@@ -238,7 +238,7 @@ fun AppHealthDiagnosticCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Simulation Action Buttons
+            // Live Network & Diagnostic Actions
             Text(
                 text = stringResource(R.string.test_non_fatal_captures),
                 style = MaterialTheme.typography.labelSmall,
@@ -251,12 +251,11 @@ fun AppHealthDiagnosticCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
-                    onClick = { viewModel.triggerTestSocketError() },
+                    onClick = { viewModel.triggerDiscoveryRefresh() },
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("simulate_socket_error_btn"),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        .testTag("diagnostic_refresh_peers_btn"),
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Icon(Icons.Default.Lan, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -264,12 +263,11 @@ fun AppHealthDiagnosticCard(
                 }
 
                 OutlinedButton(
-                    onClick = { viewModel.triggerTestBackgroundSyncError() },
+                    onClick = { viewModel.triggerImmediateBackgroundSync() },
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("simulate_sync_error_btn"),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        .testTag("diagnostic_sync_check_btn"),
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Icon(Icons.Default.SyncProblem, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))

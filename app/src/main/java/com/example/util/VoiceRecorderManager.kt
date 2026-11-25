@@ -9,6 +9,8 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,7 +27,7 @@ class VoiceRecorderManager(private val context: Context) {
     private var currentRecordingFile: File? = null
     private var recordingStartTime: Long = 0L
     private var amplitudeTickerJob: Job? = null
-    private val scope = CoroutineScope(Dispatchers.Main)
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     private val _isRecording = MutableStateFlow(false)
     val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
@@ -222,6 +224,14 @@ class VoiceRecorderManager(private val context: Context) {
         }
         _playingMessageId.value = null
         _playbackProgress.value = 0f
+    }
+
+    fun release() {
+        stopPlayback()
+        if (_isRecording.value) {
+            cancelRecording()
+        }
+        scope.cancel()
     }
 }
 

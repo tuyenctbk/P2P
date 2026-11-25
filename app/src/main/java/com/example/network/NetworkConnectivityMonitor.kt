@@ -9,6 +9,8 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class NetworkStatus(
     val isConnected: Boolean = false,
@@ -43,7 +46,7 @@ data class NetworkChangeEvent(
 class NetworkConnectivityMonitor(private val context: Context) {
 
     private val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private val _networkStatus = MutableStateFlow(getCurrentNetworkStatus())
     val networkStatus: StateFlow<NetworkStatus> = _networkStatus.asStateFlow()
@@ -57,8 +60,9 @@ class NetworkConnectivityMonitor(private val context: Context) {
     private val _lastNetworkMessage = MutableStateFlow<String?>(null)
     val lastNetworkMessage: StateFlow<String?> = _lastNetworkMessage.asStateFlow()
 
+    @Volatile
     private var previousNetworkId: String = ""
-    private var isFirstCallback = true
+    private val isFirstCallback = AtomicBoolean(true)
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -95,6 +99,7 @@ class NetworkConnectivityMonitor(private val context: Context) {
         try {
             connectivityManager.unregisterNetworkCallback(networkCallback)
         } catch (ignored: Exception) {}
+        scope.cancel()
     }
 
     fun dismissWifiSwitchBanner() {
@@ -106,7 +111,8 @@ class NetworkConnectivityMonitor(private val context: Context) {
         _networkStatus.value = currentStatus
 
         val currentNetworkId = getNetworkIdentifier()
-        if (!isFirstCallback && previousNetworkId != currentNetworkId && currentStatus.isConnected) {
+        val wasFirst = isFirstCallback.getAndSet(false)
+        if (!wasFirst && previousNetworkId != currentNetworkId && currentStatus.isConnected) {
             val prev = previousNetworkId.ifEmpty { "Previous Network" }
             val curr = if (currentStatus.networkName.isNotBlank() && currentStatus.networkName != "Unknown") {
                 currentStatus.networkName
@@ -120,16 +126,15 @@ class NetworkConnectivityMonitor(private val context: Context) {
                 currentIp = currentStatus.localIp,
                 isWifi = currentStatus.isWifi
             )
-            
+
             _lastNetworkMessage.value = "Switched to $curr. P2P discovery requires peers on the same local subnet (${currentStatus.subnetPrefix}.*)."
             _wifiSwitchBannerVisible.value = true
-            
+
             scope.launch {
                 _networkChangeEvents.emit(event)
             }
         }
 
-        isFirstCallback = false
         previousNetworkId = currentNetworkId
     }
 
