@@ -19,10 +19,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.Locale
 
-class VoiceRecorderManager(private val context: Context) {
+class VoiceRecorderManager(context: Context) {
+    private val appContext = context.applicationContext
     private var mediaRecorder: MediaRecorder? = null
     private var currentRecordingFile: File? = null
     private var recordingStartTime: Long = 0L
@@ -40,7 +41,9 @@ class VoiceRecorderManager(private val context: Context) {
 
     // Player state
     private var mediaPlayer: MediaPlayer? = null
+    private var playbackJob: Job? = null
     private var playerProgressJob: Job? = null
+    private var currentTempPlayFile: File? = null
     private val _playingMessageId = MutableStateFlow<Long?>(null)
     val playingMessageId: StateFlow<Long?> = _playingMessageId.asStateFlow()
 
@@ -51,12 +54,12 @@ class VoiceRecorderManager(private val context: Context) {
         if (_isRecording.value) return false
         try {
             stopPlayback()
-            val outputDir = File(context.cacheDir, "voice_notes").apply { mkdirs() }
+            val outputDir = File(appContext.cacheDir, "voice_notes").apply { mkdirs() }
             val outputFile = File(outputDir, "voice_${System.currentTimeMillis()}.m4a")
             currentRecordingFile = outputFile
 
             mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(context)
+                MediaRecorder(appContext)
             } else {
                 @Suppress("DEPRECATION")
                 MediaRecorder()
@@ -86,7 +89,7 @@ class VoiceRecorderManager(private val context: Context) {
 
                     val maxAmp = try {
                         mediaRecorder?.maxAmplitude ?: 0
-                    } catch (e: Exception) { 0 }
+                    } catch (_: Exception) { 0 }
 
                     val normalizedAmp = (maxAmp / 32767f).coerceIn(0.05f, 1f)
                     ampList.add(normalizedAmp)
@@ -105,58 +108,66 @@ class VoiceRecorderManager(private val context: Context) {
     }
 
     /**
-     * Stops recording and returns the binary audio payload encoded in Base64 along with duration
+     * Stops recording and returns the binary audio payload encoded in Base64 along with duration.
+     * File I/O and Base64 encoding run on Dispatchers.IO and the temporary file is cleaned up afterward.
      */
-    fun stopRecording(): VoiceClipResult? {
+    suspend fun stopRecordingAsync(): VoiceClipResult? {
         if (!_isRecording.value) return null
         amplitudeTickerJob?.cancel()
         _isRecording.value = false
 
+        val recorder = mediaRecorder
+        mediaRecorder = null
         try {
-            mediaRecorder?.apply {
-                stop()
-                release()
-            }
+            recorder?.stop()
         } catch (e: Exception) {
             Log.e("VoiceRecorderManager", "Error stopping recorder", e)
         } finally {
-            mediaRecorder = null
+            try {
+                recorder?.release()
+            } catch (_: Exception) {}
         }
 
         val duration = ((System.currentTimeMillis() - recordingStartTime) / 1000).toInt().coerceAtLeast(1)
-        val file = currentRecordingFile ?: return null
+        val file = currentRecordingFile
+        currentRecordingFile = null
+        if (file == null) return null
 
-        if (!file.exists() || file.length() < 100) {
-            file.delete()
-            return null
-        }
-
-        return try {
-            val bytes = file.readBytes()
-            val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-            VoiceClipResult(
-                durationSec = duration,
-                base64Audio = base64,
-                fileSize = String.format("%.1f KB", bytes.size / 1024f),
-                fileName = file.name
-            )
-        } catch (e: Exception) {
-            Log.e("VoiceRecorderManager", "Error reading recorded audio bytes", e)
-            null
+        return withContext(Dispatchers.IO) {
+            try {
+                if (!file.exists() || file.length() < 100) {
+                    return@withContext null
+                }
+                val bytes = file.readBytes()
+                val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                VoiceClipResult(
+                    durationSec = duration,
+                    base64Audio = base64,
+                    fileSize = String.format(Locale.US, "%.1f KB", bytes.size / 1024f),
+                    fileName = file.name,
+                    sizeBytes = bytes.size.toLong()
+                )
+            } catch (e: Exception) {
+                Log.e("VoiceRecorderManager", "Error reading recorded audio bytes", e)
+                null
+            } finally {
+                file.delete()
+            }
         }
     }
 
     fun cancelRecording() {
         amplitudeTickerJob?.cancel()
         _isRecording.value = false
+        val recorder = mediaRecorder
+        mediaRecorder = null
         try {
-            mediaRecorder?.apply {
-                stop()
-                release()
-            }
-        } catch (ignored: Exception) {}
-        finally {
-            mediaRecorder = null
+            recorder?.stop()
+        } catch (_: Exception) {
+        } finally {
+            try {
+                recorder?.release()
+            } catch (_: Exception) {}
         }
         currentRecordingFile?.delete()
         currentRecordingFile = null
@@ -173,19 +184,28 @@ class VoiceRecorderManager(private val context: Context) {
 
         stopPlayback()
 
-        scope.launch(Dispatchers.IO) {
+        playbackJob = scope.launch(Dispatchers.IO) {
+            var tempFile: File? = null
             try {
                 val bytes = Base64.decode(base64Audio, Base64.DEFAULT)
-                val tempFile = File(context.cacheDir, "temp_play_$messageId.m4a")
+                tempFile = File(appContext.cacheDir, "temp_play_${messageId}_${System.currentTimeMillis()}.m4a")
                 FileOutputStream(tempFile).use { it.write(bytes) }
+                if (!isActive) {
+                    tempFile.delete()
+                    return@launch
+                }
 
                 withContext(Dispatchers.Main) {
+                    if (!isActive) {
+                        tempFile.delete()
+                        return@withContext
+                    }
+                    currentTempPlayFile = tempFile
                     val player = MediaPlayer().apply {
                         setDataSource(tempFile.absolutePath)
                         prepare()
                         setOnCompletionListener {
                             stopPlayback()
-                            tempFile.delete()
                         }
                         start()
                     }
@@ -195,16 +215,24 @@ class VoiceRecorderManager(private val context: Context) {
                     playerProgressJob?.cancel()
                     playerProgressJob = scope.launch {
                         while (isActive && _playingMessageId.value == messageId) {
-                            val duration = player.duration
-                            val current = player.currentPosition
-                            if (duration > 0) {
-                                _playbackProgress.value = current.toFloat() / duration.toFloat()
+                            try {
+                                val duration = player.duration
+                                val current = player.currentPosition
+                                if (duration > 0) {
+                                    _playbackProgress.value = (current.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+                                }
+                            } catch (_: IllegalStateException) {
+                                break
                             }
                             delay(100)
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                tempFile?.delete()
+                throw e
             } catch (e: Exception) {
+                tempFile?.delete()
                 Log.e("VoiceRecorderManager", "Error playing audio", e)
                 withContext(Dispatchers.Main) { stopPlayback() }
             }
@@ -212,16 +240,22 @@ class VoiceRecorderManager(private val context: Context) {
     }
 
     fun stopPlayback() {
+        playbackJob?.cancel()
+        playbackJob = null
         playerProgressJob?.cancel()
+        playerProgressJob = null
+        val player = mediaPlayer
+        mediaPlayer = null
         try {
-            mediaPlayer?.apply {
-                if (isPlaying) stop()
-                release()
-            }
-        } catch (ignored: Exception) {}
-        finally {
-            mediaPlayer = null
+            if (player?.isPlaying == true) player.stop()
+        } catch (_: Exception) {
+        } finally {
+            try {
+                player?.release()
+            } catch (_: Exception) {}
         }
+        currentTempPlayFile?.delete()
+        currentTempPlayFile = null
         _playingMessageId.value = null
         _playbackProgress.value = 0f
     }
@@ -239,5 +273,6 @@ data class VoiceClipResult(
     val durationSec: Int,
     val base64Audio: String,
     val fileSize: String,
-    val fileName: String
+    val fileName: String,
+    val sizeBytes: Long = 0L
 )

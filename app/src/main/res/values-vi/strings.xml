@@ -79,7 +79,7 @@
     <string name="manage_blocked_connections">Quản lý kết nối bị chặn (%1$d)</string>
     <string name="unblock">Bỏ chặn</string>
     <string name="peer_ip">IP Thiết bị: %1$s</string>
-    <string name="call_quality">HD 60FPS • 0%% Mất gói tin</string>
+    <string name="call_quality" formatted="false">HD 60FPS • 0% Mất gói tin</string>
     <string name="e2e_secured">Bảo mật P2P E2E</string>
     <string name="you_camera">Bạn (Máy ảnh)</string>
     <string name="mute">Tắt tiếng</string>
@@ -110,7 +110,7 @@
     <string name="gemini_thinking">Đang suy nghĩ…</string>
     <string name="gemini_use_in_chat">Dùng trong Chat</string>
     <string name="ai_credits_label">Tín dụng AI</string>
-    <string name="ai_byok_badge">BYOK · 100%</string>
+    <string name="ai_byok_badge" formatted="false">BYOK · 100%</string>
     <string name="ai_switch_eco_lite">Chuyển sang Eco Lite</string>
     <string name="ai_stretch_quota_desc">Tiết kiệm hạn mức còn lại với AI Eco Lite tốc độ cao</string>
     <string name="ai_claim_grace_credits">Nhận +3 Tín dụng Ân hạn Miễn phí Tháng này</string>

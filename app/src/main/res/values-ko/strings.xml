@@ -79,7 +79,7 @@
     <string name="manage_blocked_connections">차단된 연결 관리 (%1$d)</string>
     <string name="unblock">차단 해제</string>
     <string name="peer_ip">피어 IP: %1$s</string>
-    <string name="call_quality">HD 60FPS • 0%% 패킷 손실</string>
+    <string name="call_quality" formatted="false">HD 60FPS • 0% 패킷 손실</string>
     <string name="e2e_secured">E2E P2P 보안 연결</string>
     <string name="you_camera">나 (카메라)</string>
     <string name="mute">음소거</string>
@@ -110,7 +110,7 @@
     <string name="gemini_thinking">Thinking…</string>
     <string name="gemini_use_in_chat">Use in Chat</string>
     <string name="ai_credits_label">AI 크레딧</string>
-    <string name="ai_byok_badge">BYOK · 100%%</string>
+    <string name="ai_byok_badge" formatted="false">BYOK · 100%</string>
     <string name="ai_switch_eco_lite">Switch to Eco Lite</string>
     <string name="ai_stretch_quota_desc">Stretch remaining quota with faster Eco Lite AI</string>
     <string name="ai_claim_grace_credits">Claim +3 Free Grace Credits This Month</string>

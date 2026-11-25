@@ -38,7 +38,9 @@ fun AppCheckVerificationDialog(
 
     var isVerifying by remember { mutableStateOf(false) }
     var verificationStep by remember { mutableIntStateOf(if (isAppCheckVerified) 3 else 0) }
-    var verificationMessage by remember { mutableStateOf("Ready to authenticate network traffic") }
+    var verificationMessage by remember {
+        mutableStateOf(if (isAppCheckVerified) appCheckStatus else "Ready to authenticate network traffic")
+    }
     val coroutineScope = rememberCoroutineScope()
 
     fun runVerification() {
@@ -132,10 +134,10 @@ fun AppCheckVerificationDialog(
                             )
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
-                                color = if (isAppCheckVerified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                color = if (isAppCheckVerified && !isVerifying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                             ) {
                                 Text(
-                                    text = if (isAppCheckVerified) "AUTHENTICATED" else "VERIFYING",
+                                    text = if (isAppCheckVerified && !isVerifying) "AUTHENTICATED" else "VERIFYING",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

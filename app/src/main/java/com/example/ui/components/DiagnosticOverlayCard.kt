@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 
 @Composable
 fun DiagnosticOverlayCard(
@@ -35,16 +36,16 @@ fun DiagnosticOverlayCard(
     fun formatSpeed(bps: Long): String {
         return when {
             bps < 1024 -> "$bps B/s"
-            bps < 1024 * 1024 -> String.format("%.1f KB/s", bps / 1024f)
-            else -> String.format("%.2f MB/s", bps / (1024f * 1024f))
+            bps < 1024 * 1024 -> String.format(Locale.US, "%.1f KB/s", bps / 1024f)
+            else -> String.format(Locale.US, "%.2f MB/s", bps / (1024f * 1024f))
         }
     }
 
     fun formatBytes(bytes: Long): String {
         return when {
             bytes < 1024 -> "$bytes B"
-            bytes < 1024 * 1024 -> String.format("%.1f KB", bytes / 1024f)
-            else -> String.format("%.2f MB", bytes / (1024f * 1024f))
+            bytes < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024f)
+            else -> String.format(Locale.US, "%.2f MB", bytes / (1024f * 1024f))
         }
     }
 
@@ -142,7 +143,7 @@ fun DiagnosticOverlayCard(
                         .padding(top = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

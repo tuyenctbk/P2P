@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.widget.Toast
+import com.example.ai.findActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -123,10 +124,11 @@ fun SettingsScreen(
     val isBackgroundSyncEnabled by viewModel.isBackgroundSyncEnabled.collectAsStateWithLifecycle()
     val lastBackgroundSync by viewModel.lastBackgroundSync.collectAsStateWithLifecycle()
     val isAutoArchiveEnabled by viewModel.isAutoArchiveEnabled.collectAsStateWithLifecycle()
+    val isAutoPurgeEnabled by viewModel.isAutoPurgeEnabled.collectAsStateWithLifecycle()
     val autoPurgeDuration by viewModel.autoPurgeDuration.collectAsStateWithLifecycle()
     val quotaSnapshot by viewModel.quotaSnapshot.collectAsStateWithLifecycle()
     val pendingAudioMemos by viewModel.pendingAudioMemos.collectAsStateWithLifecycle()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) { CredentialManager.create(context.findActivity() ?: context) }
 
     var nicknameInput by remember { mutableStateOf(uiState.myName) }
     var showClearDialog by remember { mutableStateOf(false) }
@@ -568,9 +570,12 @@ fun SettingsScreen(
                             val isSelected = autoPurgeDuration == key
                             Surface(
                                 onClick = {
-                                    viewModel.setAutoPurgeDuration(key)
-                                    purgeCountInfo = null
+                                    if (isAutoPurgeEnabled) {
+                                        viewModel.setAutoPurgeDuration(key)
+                                        purgeCountInfo = null
+                                    }
                                 },
+                                enabled = isAutoPurgeEnabled,
                                 shape = RoundedCornerShape(10.dp),
                                 color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                 border = BorderStroke(
@@ -596,7 +601,14 @@ fun SettingsScreen(
                         }
                     }
 
-                    if (autoPurgeDuration != "OFF") {
+                    if (!isAutoPurgeEnabled) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Auto-Purge is currently disabled by Remote Config.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (autoPurgeDuration != "OFF") {
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -914,6 +926,7 @@ fun SettingsScreen(
             onDismiss = { showScannerDialog = false },
             onPeerScanned = { ip, name, pubKey ->
                 viewModel.connectToPeerFromQrScan(ip, name, pubKey)
+                android.widget.Toast.makeText(context, "Paired with $name ($ip)", android.widget.Toast.LENGTH_SHORT).show()
             }
         )
     }

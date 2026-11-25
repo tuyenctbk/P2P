@@ -53,6 +53,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.TextSnippet
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -81,7 +82,6 @@ import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Summarize
-import androidx.compose.material.icons.filled.TextSnippet
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Videocam
@@ -111,10 +111,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -150,6 +152,8 @@ import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningAmber
 import com.example.viewmodel.ChatViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -172,7 +176,7 @@ fun ChatScreen(
     val totalPackets by viewModel.totalPackets.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val peerPresence by viewModel.peerPresence.collectAsStateWithLifecycle()
-    val activePeers by viewModel.activePeers.collectAsStateWithLifecycle()
+    val savedPeers by viewModel.savedPeers.collectAsStateWithLifecycle()
 
     val isVoiceNotesEnabled by viewModel.isVoiceNotesEnabled.collectAsStateWithLifecycle()
     val isReactionsEnabled by viewModel.isReactionsEnabled.collectAsStateWithLifecycle()
@@ -192,8 +196,18 @@ fun ChatScreen(
     val isChatbotStreaming by viewModel.isChatbotStreaming.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
 
-    val selectedPeer = remember(activePeers, uiState.selectedPeerAddress) {
-        activePeers.find { it.address == uiState.selectedPeerAddress }
+    val selectedPeer = remember(savedPeers, uiState.selectedPeerAddress) {
+        savedPeers.find { it.address == uiState.selectedPeerAddress }
+    }
+
+    val dateHeaderFormatter = remember { SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()) }
+    val messageTimeFormatter = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.stopVoicePlayback()
+            viewModel.cancelVoiceRecording()
+        }
     }
 
     var messageText by remember { mutableStateOf("") }
@@ -233,7 +247,9 @@ fun ChatScreen(
 
     LaunchedEffect(displayedMessages.size, uiState.isPeerTyping) {
         if (displayedMessages.isNotEmpty() && !uiState.isSearchActive) {
-            listState.animateScrollToItem(displayedMessages.size - 1)
+            val lastIdx = (listState.layoutInfo.totalItemsCount - 1)
+                .takeIf { it >= 0 } ?: (displayedMessages.size - 1)
+            listState.animateScrollToItem(lastIdx)
         }
     }
 
@@ -1074,18 +1090,18 @@ fun ChatScreen(
                             }
 
                             var lastDateStr = ""
-                            val todayStr = SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()).format(Date())
-                            val yesterdayStr = SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()).format(Date(System.currentTimeMillis() - 86400000L))
+                            val todayStr = dateHeaderFormatter.format(Date())
+                            val yesterdayStr = dateHeaderFormatter.format(Date(System.currentTimeMillis() - 86400000L))
 
-                            displayedMessages.forEach { msg ->
-                                val currentDateStr = SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()).format(Date(msg.timestamp))
+                            displayedMessages.forEachIndexed { index, msg ->
+                                val currentDateStr = dateHeaderFormatter.format(Date(msg.timestamp))
                                 if (currentDateStr != lastDateStr) {
                                     val displayHeader = when (currentDateStr) {
                                         todayStr -> "Today"
                                         yesterdayStr -> "Yesterday"
                                         else -> currentDateStr
                                     }
-                                    item(key = "date_header_$currentDateStr") {
+                                    item(key = "date_header_${index}_$currentDateStr") {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -1189,7 +1205,7 @@ fun ChatScreen(
                                                     modifier = Modifier.align(Alignment.End),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    val exactTimeStr = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(msg.timestamp))
+                                                    val exactTimeStr = messageTimeFormatter.format(Date(msg.timestamp))
                                                     Text(
                                                         text = if (msg.status == "SCHEDULED") "Scheduled · $exactTimeStr" else exactTimeStr,
                                                         style = MaterialTheme.typography.labelSmall,
@@ -1207,14 +1223,6 @@ fun ChatScreen(
                                                             label = "status_scale"
                                                         )
 
-                                                        val (statusIcon, statusTint) = when (msg.status) {
-                                                            "READ" -> Pair(Icons.Default.DoneAll, SuccessGreen)
-                                                            "DELIVERED" -> Pair(Icons.Default.DoneAll, textColor.copy(alpha = 0.85f))
-                                                            "SENT" -> Pair(Icons.Default.Done, textColor.copy(alpha = 0.7f))
-                                                            "SCHEDULED" -> Pair(Icons.Default.Schedule, WarningAmber)
-                                                            else -> Pair(Icons.Default.ErrorOutline, ErrorRed)
-                                                        }
-
                                                         AnimatedContent(
                                                             targetState = msg.status,
                                                             transitionSpec = {
@@ -1222,6 +1230,13 @@ fun ChatScreen(
                                                             },
                                                             label = "status_icon_transition"
                                                         ) { targetStatus ->
+                                                            val (statusIcon, statusTint) = when (targetStatus) {
+                                                                "READ" -> Pair(Icons.Default.DoneAll, SuccessGreen)
+                                                                "DELIVERED" -> Pair(Icons.Default.DoneAll, textColor.copy(alpha = 0.85f))
+                                                                "SENT" -> Pair(Icons.Default.Done, textColor.copy(alpha = 0.7f))
+                                                                "SCHEDULED" -> Pair(Icons.Default.Schedule, WarningAmber)
+                                                                else -> Pair(Icons.Default.ErrorOutline, ErrorRed)
+                                                            }
                                                             Icon(
                                                                 imageVector = statusIcon,
                                                                 contentDescription = targetStatus,
@@ -1286,25 +1301,28 @@ fun ChatScreen(
 
     // Fullscreen Image Modal Preview (supports both disk-streamed files and legacy base64)
     fullScreenImageRef?.let { ref ->
-        val bitmap = remember(ref) {
-            try {
-                if (ref.startsWith("FILE:")) {
-                    viewModel.decodeAttachmentThumbnail(ref.removePrefix("FILE:"))
-                } else {
-                    val bytes = android.util.Base64.decode(ref, android.util.Base64.DEFAULT)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = ref) {
+            value = withContext(Dispatchers.IO) {
+                try {
+                    if (ref.startsWith("FILE:")) {
+                        viewModel.decodeAttachmentThumbnail(ref.removePrefix("FILE:"))
+                    } else {
+                        val bytes = android.util.Base64.decode(ref, android.util.Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }
+                } catch (_: Exception) {
+                    null
                 }
-            } catch (_: Exception) {
-                null
             }
         }
         AlertDialog(
             onDismissRequest = { fullScreenImageRef = null },
             title = { Text("Media Preview") },
             text = {
-                if (bitmap != null) {
+                val loadedBitmap = bitmap
+                if (loadedBitmap != null) {
                     Image(
-                        bitmap = bitmap.asImageBitmap(),
+                        bitmap = loadedBitmap.asImageBitmap(),
                         contentDescription = "Shared image",
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1484,7 +1502,7 @@ fun ChatScreen(
                         },
                         modifier = Modifier.fillMaxWidth().testTag("export_txt_button")
                     ) {
-                        Icon(Icons.Default.TextSnippet, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.TextSnippet, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Export as Plain Text (.txt)")
                     }
@@ -1581,8 +1599,8 @@ fun ChatScreen(
 
                         OutlinedButton(
                             onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Message", msg.text))
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("Message", msg.text))
                                 Toast.makeText(context, "Message copied", Toast.LENGTH_SHORT).show()
                                 selectedMsgForAction = null
                             },
@@ -1672,10 +1690,12 @@ fun ChatScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.scheduleMessage(messageText, scheduledTime)
+                        val actualScheduledTime = System.currentTimeMillis() + (selectedDelayMinutes * 60 * 1000L)
+                        val actualFormattedTime = SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()).format(Date(actualScheduledTime))
+                        viewModel.scheduleMessage(messageText, actualScheduledTime)
                         messageText = ""
                         showScheduleDialog = false
-                        Toast.makeText(context, "Message scheduled for $formattedTime", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Message scheduled for $actualFormattedTime", Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier.testTag("confirm_schedule_button")
                 ) {
@@ -1805,6 +1825,6 @@ private fun generateSessionFingerprint(localIp: String, peerIp: String): String 
     return digest.take(16)
         .chunked(2)
         .joinToString(":") { bytes ->
-            bytes.joinToString("") { "%02X".format(it) }
+            bytes.joinToString("") { "%02X".format(Locale.US, it) }
         }
 }

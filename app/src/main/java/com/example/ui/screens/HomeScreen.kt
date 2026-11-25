@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Campaign
@@ -34,7 +35,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCode
@@ -121,8 +121,10 @@ fun HomeScreen(
     onNavigateToSettings: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val savedPeers by viewModel.savedPeers.collectAsStateWithLifecycle()
     val activePeers by viewModel.activePeers.collectAsStateWithLifecycle()
     val archivedPeers by viewModel.archivedPeers.collectAsStateWithLifecycle()
+    val searchTimeFormatter = remember { SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()) }
     val searchQuery by viewModel.globalSearchQuery.collectAsStateWithLifecycle()
     val globalSearchResults by viewModel.globalSearchResults.collectAsStateWithLifecycle()
 
@@ -205,7 +207,7 @@ fun HomeScreen(
                         modifier = Modifier.testTag("help_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.HelpOutline,
+                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                             contentDescription = "Show Pairing Guide",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -659,14 +661,17 @@ fun HomeScreen(
                         }
                     } else {
                         items(globalSearchResults.take(8), key = { "search_msg_${it.id}" }) { msg ->
+                            val resolvedPeerName = if (msg.peerAddress == "GROUP") {
+                                "Public Group Chat"
+                            } else {
+                                savedPeers.find { it.address == msg.peerAddress }?.name
+                                    ?: if (msg.isOutgoing) msg.peerAddress else msg.senderName
+                            }
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        viewModel.selectPeer(
-                                            msg.peerAddress,
-                                            if (msg.peerAddress == "GROUP") "Public Group Chat" else msg.senderName
-                                        )
+                                        viewModel.selectPeer(msg.peerAddress, resolvedPeerName)
                                         viewModel.setSearchQuery(searchQuery)
                                         viewModel.setSearchActive(true)
                                         onNavigateToChat()
@@ -680,12 +685,12 @@ fun HomeScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = if (msg.peerAddress == "GROUP") "Group Chat (${msg.senderName})" else msg.senderName,
+                                            text = if (msg.peerAddress == "GROUP") "Group Chat (${msg.senderName})" else "$resolvedPeerName · ${if (msg.isOutgoing) "You" else msg.senderName}",
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.primary
                                         )
-                                        val timeStr = SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()).format(Date(msg.timestamp))
+                                        val timeStr = searchTimeFormatter.format(Date(msg.timestamp))
                                         Text(
                                             text = timeStr,
                                             style = MaterialTheme.typography.labelSmall,
@@ -1062,9 +1067,9 @@ fun HomeScreen(
                         }
                         OutlinedButton(
                             onClick = {
-                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                 val clip = android.content.ClipData.newPlainText("P2P Profile QR", qrData)
-                                clipboard.setPrimaryClip(clip)
+                                clipboard?.setPrimaryClip(clip)
                                 android.widget.Toast.makeText(context, "Profile link copied!", android.widget.Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.testTag("copy_profile_link_button")

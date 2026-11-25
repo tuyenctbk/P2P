@@ -2,13 +2,17 @@ package com.example.util
 
 import android.content.Context
 import android.util.Log
+import androidx.core.content.edit
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 data class P2PDiagnosticErrorEvent(
@@ -41,9 +45,10 @@ data class AppHealthSummary(
  */
 object P2PExceptionHandler {
     private const val TAG = "P2PExceptionHandler"
-    
-    private var appContext: Context? = null
-    private var firebaseService: FirebaseService? = null
+
+    @Volatile
+    private var firebaseServiceRef: WeakReference<FirebaseService>? = null
+    private val uncaughtHandlerInstalled = AtomicBoolean(false)
     private val crashlytics: FirebaseCrashlytics? by lazy {
         try {
             FirebaseCrashlytics.getInstance()
@@ -66,14 +71,13 @@ object P2PExceptionHandler {
     val healthSummary: StateFlow<AppHealthSummary> = _healthSummary.asStateFlow()
 
     fun init(context: Context, service: FirebaseService? = null) {
-        appContext = context.applicationContext
-        firebaseService = service
-        
+        firebaseServiceRef = service?.let { WeakReference(it) }
+
         // Read or increment session count in shared preferences
         try {
-            val prefs = context.getSharedPreferences("app_health_metrics", Context.MODE_PRIVATE)
+            val prefs = context.applicationContext.getSharedPreferences("app_health_metrics", Context.MODE_PRIVATE)
             val current = prefs.getInt("session_count", 0) + 1
-            prefs.edit().putInt("session_count", current).apply()
+            prefs.edit { putInt("session_count", current) }
             sessionCount.set(current)
             updateHealthSummary()
         } catch (e: Exception) {
@@ -83,16 +87,22 @@ object P2PExceptionHandler {
         installUncaughtExceptionHandler()
     }
 
+    fun detachFirebaseService() {
+        firebaseServiceRef = null
+    }
+
     private fun installUncaughtExceptionHandler() {
+        if (!uncaughtHandlerInstalled.compareAndSet(false, true)) return
         try {
             val originalHandler = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
                 try {
                     recordUncaughtException(thread, throwable)
-                } catch (ignored: Exception) {}
+                } catch (_: Exception) {}
                 originalHandler?.uncaughtException(thread, throwable)
             }
         } catch (e: Exception) {
+            uncaughtHandlerInstalled.set(false)
             Log.w(TAG, "Failed installing custom uncaught exception handler", e)
         }
     }
@@ -133,7 +143,7 @@ object P2PExceptionHandler {
             Log.w(TAG, "Crashlytics socket failure logging warning", e)
         }
 
-        firebaseService?.logEvent("p2p_socket_failed", mapOf(
+        firebaseServiceRef?.get()?.logEvent("p2p_socket_failed", mapOf(
             "target_ip_hash" to targetIp.hashCode().toString(),
             "action" to action,
             "error_class" to throwable.javaClass.simpleName
@@ -181,7 +191,7 @@ object P2PExceptionHandler {
             Log.w(TAG, "Crashlytics background sync logging warning", e)
         }
 
-        firebaseService?.logEvent("background_sync_failed", mapOf(
+        firebaseServiceRef?.get()?.logEvent("background_sync_failed", mapOf(
             "worker_tag" to workerTag,
             "sync_phase" to syncPhase,
             "error_class" to throwable.javaClass.simpleName
@@ -279,12 +289,7 @@ object P2PExceptionHandler {
             isFatal = isFatal
         )
 
-        val currentList = _recentErrors.value.toMutableList()
-        currentList.add(0, event)
-        if (currentList.size > 50) {
-            currentList.removeAt(currentList.size - 1)
-        }
-        _recentErrors.value = currentList
+        _recentErrors.update { (listOf(event) + it).take(50) }
     }
 
     private fun updateHealthSummary() {

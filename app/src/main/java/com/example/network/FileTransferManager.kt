@@ -1,5 +1,6 @@
 package com.example.network
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -15,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -59,13 +61,13 @@ class FileTransferManager(
     val transferProgress: StateFlow<Map<Long, Float>> = _transferProgress.asStateFlow()
 
     private fun updateProgress(timestamp: Long, progress: Float?) {
-        val current = _transferProgress.value.toMutableMap()
-        if (progress == null) {
-            current.remove(timestamp)
-        } else {
-            current[timestamp] = progress.coerceIn(0f, 1f)
+        _transferProgress.update { current ->
+            if (progress == null) {
+                current - timestamp
+            } else {
+                current + (timestamp to progress.coerceIn(0f, 1f))
+            }
         }
-        _transferProgress.value = current
     }
 
     /**
@@ -203,7 +205,7 @@ class FileTransferManager(
                 return@withContext null
             }
 
-            val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+            val sha256 = digest.digest().joinToString("") { "%02x".format(Locale.US, it) }
             val formattedSize = formatBytes(totalWritten)
             val attType = if (treatAsImage) "IMAGE" else "DOCUMENT"
             val metaJson = buildMetadataJson(
@@ -252,7 +254,7 @@ class FileTransferManager(
                     total += r
                 }
             }
-            val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+            val sha256 = digest.digest().joinToString("") { "%02x".format(Locale.US, it) }
             val formattedSize = formatBytes(total)
             val metaJson = buildMetadataJson(
                 fileName = fileName,
@@ -356,7 +358,11 @@ class FileTransferManager(
             cryptoManager.deriveSessionKey(senderPubKey)
         } else null
         val baseIv = if (isEncrypted && baseIvB64.isNotBlank()) {
-            Base64.decode(baseIvB64, Base64.DEFAULT)
+            try {
+                Base64.decode(baseIvB64, Base64.DEFAULT)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
         } else null
 
         if (isEncrypted && (sessionKey == null || baseIv == null || baseIv.size != 12)) {
@@ -400,7 +406,7 @@ class FileTransferManager(
                 }
             }
 
-            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+            val actualSha = digest.digest().joinToString("") { "%02x".format(Locale.US, it) }
             val shaMatches = expectedSha256.isBlank() || actualSha.equals(expectedSha256, ignoreCase = true)
             if (!shaMatches) {
                 Log.e(TAG, "SHA-256 checksum mismatch for $fileName! Expected=$expectedSha256 Actual=$actualSha")
@@ -472,7 +478,10 @@ class FileTransferManager(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            activityContext.startActivity(Intent.createChooser(intent, "Open ${safeFile.name}"))
+            val chooser = Intent.createChooser(intent, "Open ${safeFile.name}").apply {
+                if (activityContext !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activityContext.startActivity(chooser)
         } catch (e: Exception) {
             Log.w(TAG, "No viewer app found; offering share intent", e)
             try {
@@ -487,7 +496,10 @@ class FileTransferManager(
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                activityContext.startActivity(Intent.createChooser(share, "Share attachment"))
+                val chooser = Intent.createChooser(share, "Share attachment").apply {
+                    if (activityContext !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                activityContext.startActivity(chooser)
             } catch (ex: Exception) {
                 Toast.makeText(activityContext, "Could not open file", Toast.LENGTH_SHORT).show()
             }

@@ -18,9 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Verified
@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,10 +60,24 @@ import com.example.R
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningAmber
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sin
+
+private data class ParsedAttachmentMetadata(
+    val base64Str: String? = null,
+    val filePath: String? = null,
+    val mimeType: String = "application/octet-stream",
+    val fileName: String = "",
+    val fileSize: String = "",
+    val durationSec: Int = 0,
+    val sha256: String = "",
+    val isVerified: Boolean = false,
+    val isEncrypted: Boolean = false
+)
 
 @Composable
 fun AttachmentContentView(
@@ -79,30 +94,35 @@ fun AttachmentContentView(
     onTogglePlayVoice: ((Long, String) -> Unit)? = null,
     onImageClick: (imageRef: String) -> Unit
 ) {
-    var base64Str: String? = null
-    var filePath: String? = null
-    var mimeType = "application/octet-stream"
-    var fileName = data
-    var fileSize = ""
-    var durationSec = 0
-    var sha256 = ""
-    var isVerified = false
-    var isEncrypted = false
-
-    try {
-        if (data.trim().startsWith("{")) {
-            val json = JSONObject(data)
-            fileName = json.optString("fileName", data)
-            fileSize = json.optString("fileSize", "")
-            mimeType = json.optString("mimeType", mimeType)
-            base64Str = json.optString("base64", "").ifBlank { null }
-            filePath = json.optString("filePath", "").ifBlank { null }
-            durationSec = json.optInt("durationSec", 0)
-            sha256 = json.optString("sha256", "")
-            isVerified = json.optBoolean("verified", false)
-            isEncrypted = json.optBoolean("encrypted", false)
-        }
-    } catch (_: Exception) {}
+    val meta = remember(data) {
+        var parsed = ParsedAttachmentMetadata(fileName = data)
+        try {
+            if (data.trim().startsWith("{")) {
+                val json = JSONObject(data)
+                parsed = ParsedAttachmentMetadata(
+                    fileName = json.optString("fileName", data),
+                    fileSize = json.optString("fileSize", ""),
+                    mimeType = json.optString("mimeType", "application/octet-stream"),
+                    base64Str = json.optString("base64", "").ifBlank { null },
+                    filePath = json.optString("filePath", "").ifBlank { null },
+                    durationSec = json.optInt("durationSec", 0),
+                    sha256 = json.optString("sha256", ""),
+                    isVerified = json.optBoolean("verified", false),
+                    isEncrypted = json.optBoolean("encrypted", false)
+                )
+            }
+        } catch (_: Exception) {}
+        parsed
+    }
+    val base64Str = meta.base64Str
+    val filePath = meta.filePath
+    val mimeType = meta.mimeType
+    val fileName = meta.fileName
+    val fileSize = meta.fileSize
+    val durationSec = meta.durationSec
+    val sha256 = meta.sha256
+    val isVerified = meta.isVerified
+    val isEncrypted = meta.isEncrypted
 
     val fileFormat = remember(fileName, type) {
         when {
@@ -207,17 +227,24 @@ fun AttachmentContentView(
             }
         } else {
             val imageSourceRef = filePath ?: base64Str
-            val bitmap = remember(filePath, base64Str) {
-                if (type == "IMAGE" || type.contains("image", ignoreCase = true)) {
-                    when {
-                        !filePath.isNullOrBlank() && onDecodeThumbnail != null -> onDecodeThumbnail(filePath)
-                        !base64Str.isNullOrBlank() -> try {
-                            val bytes = android.util.Base64.decode(base64Str, android.util.Base64.DEFAULT)
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        } catch (_: Exception) {
-                            null
+            val bitmap by produceState<android.graphics.Bitmap?>(
+                initialValue = null,
+                key1 = type,
+                key2 = filePath,
+                key3 = base64Str
+            ) {
+                value = if (type == "IMAGE" || type.contains("image", ignoreCase = true)) {
+                    withContext(Dispatchers.IO) {
+                        when {
+                            !filePath.isNullOrBlank() && onDecodeThumbnail != null -> onDecodeThumbnail(filePath)
+                            !base64Str.isNullOrBlank() -> try {
+                                val bytes = android.util.Base64.decode(base64Str, android.util.Base64.DEFAULT)
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            } catch (_: Exception) {
+                                null
+                            }
+                            else -> null
                         }
-                        else -> null
                     }
                 } else null
             }
@@ -229,9 +256,10 @@ fun AttachmentContentView(
                         .clickable { onImageClick(if (!filePath.isNullOrBlank()) "FILE:$filePath" else imageSourceRef) }
                         .padding(4.dp)
                 ) {
-                    if (bitmap != null) {
+                    val loadedBitmap = bitmap
+                    if (loadedBitmap != null) {
                         Image(
-                            bitmap = bitmap.asImageBitmap(),
+                            bitmap = loadedBitmap.asImageBitmap(),
                             contentDescription = fileName,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -444,7 +472,7 @@ fun AttachmentContentView(
                             }
                         }
                         Icon(
-                            imageVector = if (!filePath.isNullOrBlank()) Icons.Default.OpenInNew else Icons.Default.Download,
+                            imageVector = if (!filePath.isNullOrBlank()) Icons.AutoMirrored.Filled.OpenInNew else Icons.Default.Download,
                             contentDescription = "Open file",
                             tint = textColor,
                             modifier = Modifier.size(18.dp)

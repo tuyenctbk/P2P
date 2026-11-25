@@ -54,7 +54,7 @@ fun QrCodeView(
  * Produces genuinely scannable QR codes for `p2pconnect://add?ip=...&name=...&pub=...` payloads
  * without external binary dependencies.
  */
-private object IsoQrEncoder {
+internal object IsoQrEncoder {
 
     private data class VersionSpec(
         val version: Int,
@@ -121,7 +121,6 @@ private object IsoQrEncoder {
         drawFunctionPatterns(baseMatrix, isFunction, spec.version)
         placeDataBits(baseMatrix, isFunction, interleaved)
 
-        var bestMask = 0
         var bestPenalty = Int.MAX_VALUE
         var bestMatrix = baseMatrix
 
@@ -135,7 +134,6 @@ private object IsoQrEncoder {
             val penalty = computePenalty(candidate)
             if (penalty < bestPenalty) {
                 bestPenalty = penalty
-                bestMask = mask
                 bestMatrix = candidate
             }
         }

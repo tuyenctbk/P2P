@@ -2,13 +2,13 @@ package com.example.viewmodel
 
 import android.app.Application
 import android.content.Context
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppDatabase
 import com.example.data.ChatMessage
 import com.example.data.ChatPeer
 import com.example.data.UserPreferencesRepository
-import com.example.network.NetworkChangeEvent
 import com.example.network.NetworkConnectivityMonitor
 import com.example.network.NetworkStatus
 import com.example.network.P2PBackgroundSyncScheduler
@@ -27,8 +27,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class ChatUiState(
     val myName: String = "User",
@@ -99,6 +103,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ConversationalUiState())
 
     private var activeChatbotJob: kotlinx.coroutines.Job? = null
+    private var messageHistoryLoadingJob: kotlinx.coroutines.Job? = null
+    private val isProcessingScheduled = AtomicBoolean(false)
     private var lastChatbotPrompt: String? = null
     private var lastTranslateInput: Pair<String, String>? = null
     private var lastVisionBitmap: android.graphics.Bitmap? = null
@@ -111,8 +117,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val isOnboardingCompleted: StateFlow<Boolean?> = userPreferencesRepository.onboardingCompletedFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val _pendingDeepLinkChat = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val pendingDeepLinkChat: SharedFlow<Unit> = _pendingDeepLinkChat.asSharedFlow()
+    private val _pendingDeepLinkToChat = MutableStateFlow(false)
+    val pendingDeepLinkToChat: StateFlow<Boolean> = _pendingDeepLinkToChat.asStateFlow()
+
+    fun consumePendingDeepLinkChat() {
+        _pendingDeepLinkToChat.value = false
+    }
 
     private val _uiMessageEvent = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val uiMessageEvent: SharedFlow<String> = _uiMessageEvent.asSharedFlow()
@@ -257,9 +267,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (savedName.isNullOrBlank()) {
                 val generatedName = "User_${(100..999).random()}"
                 userPreferencesRepository.setMyNickname(generatedName)
-                _uiState.value = _uiState.value.copy(myName = generatedName)
+                _uiState.update { it.copy(myName = generatedName) }
             } else {
-                _uiState.value = _uiState.value.copy(myName = savedName)
+                _uiState.update { it.copy(myName = savedName) }
             }
         }
 
@@ -294,7 +304,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             connectivityMonitor.networkChangeEvents.collect { event ->
                 android.util.Log.i("ChatViewModel", "Network switched to: ${event.currentNetwork} (${event.currentIp})")
-                _uiState.value = _uiState.value.copy(localIp = event.currentIp)
+                _uiState.update { it.copy(localIp = event.currentIp) }
                 p2pManager.broadcastPresence(_uiState.value.myName)
                 triggerDiscoveryRefresh()
             }
@@ -347,7 +357,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // Initial auto-purge & auto-archive check from persistent DataStore
         viewModelScope.launch {
             val purgeDuration = userPreferencesRepository.autoPurgeDurationFlow.first()
-            if (purgeDuration != "OFF") {
+            if (purgeDuration != "OFF" && isAutoPurgeEnabled.value) {
                 purgeOldMessages(purgeDuration)
             }
             val autoArchive = userPreferencesRepository.autoArchiveFlow.first()
@@ -360,7 +370,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             var lastSent = 0L
             p2pManager.totalBytesSent.collect { total ->
-                if (lastSent > 0 && total > lastSent) {
+                if (total > lastSent) {
                     val diff = total - lastSent
                     updateDailyDataStats(diff, isOutgoing = true)
                 }
@@ -371,7 +381,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             var lastRecv = 0L
             p2pManager.totalBytesReceived.collect { total ->
-                if (lastRecv > 0 && total > lastRecv) {
+                if (total > lastRecv) {
                     val diff = total - lastRecv
                     updateDailyDataStats(diff, isOutgoing = false)
                 }
@@ -382,7 +392,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // Observe local IP
         viewModelScope.launch {
             p2pManager.localIp.collect { ip ->
-                _uiState.value = _uiState.value.copy(localIp = ip)
+                _uiState.update { it.copy(localIp = ip) }
             }
         }
 
@@ -400,17 +410,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // Observe reaction events
         viewModelScope.launch {
             p2pManager.reactionEvents.collect { event ->
+                if (event.reaction.isBlank()) return@collect
                 val msg = chatDao.getMessageByTimestamp(event.peerIp, event.timestamp)
                 if (msg != null) {
-                    val current = msg.reactions
-                    val newReactions = if (current.isBlank()) {
-                        event.reaction
-                    } else if (!current.contains(event.reaction)) {
-                        "$current,${event.reaction}"
+                    val list = msg.reactions.split(",").filter { it.isNotBlank() }.toMutableList()
+                    if (event.isAdded) {
+                        if (!list.contains(event.reaction)) list.add(event.reaction)
                     } else {
-                        current
+                        list.remove(event.reaction)
                     }
-                    chatDao.updateMessageReactions(msg.id, newReactions)
+                    chatDao.updateMessageReactions(msg.id, list.joinToString(","))
                 }
             }
         }
@@ -418,7 +427,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // Observe discovered peers via UDP
         viewModelScope.launch {
             p2pManager.discoveredPeers.collect { map ->
-                _uiState.value = _uiState.value.copy(discoveredPeers = map)
+                _uiState.update { it.copy(discoveredPeers = map) }
                 for ((ip, name) in map) {
                     val existing = chatDao.getPeer(ip)
                     if (existing?.isBlocked != true) {
@@ -449,10 +458,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 if (currentSelected != null && currentSelected != "GROUP") {
                     val info = presenceMap[currentSelected]
                     val isTyping = info?.presenceState == "TYPING"
-                    _uiState.value = _uiState.value.copy(
-                        isPeerTyping = isTyping,
-                        activePeerConnectionState = if (info != null) "CONNECTED" else _uiState.value.activePeerConnectionState
-                    )
+                    _uiState.update { state ->
+                        if (state.selectedPeerAddress != currentSelected) state
+                        else state.copy(
+                            isPeerTyping = isTyping,
+                            activePeerConnectionState = if (info != null) "CONNECTED" else state.activePeerConnectionState
+                        )
+                    }
                 }
             }
         }
@@ -537,19 +549,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
                 for (peer in peers) {
                     if (peer.address == "GROUP") {
-                        chatDao.insertPeer(peer.copy(isConnected = true, presenceState = "ONLINE", lastSeen = now))
+                        if (!peer.isConnected || peer.presenceState != "ONLINE") {
+                            chatDao.insertPeer(peer.copy(isConnected = true, presenceState = "ONLINE", lastSeen = now))
+                        }
                     } else {
                         val info = presenceMap[peer.address]
                         if (info != null && (now - info.lastSeen) < 12000) {
-                            chatDao.insertPeer(peer.copy(isConnected = true, presenceState = info.presenceState, lastSeen = info.lastSeen))
-                        } else if ((now - peer.lastSeen) > 15000) {
+                            if (!peer.isConnected || peer.presenceState != info.presenceState || info.lastSeen > peer.lastSeen) {
+                                chatDao.insertPeer(peer.copy(isConnected = true, presenceState = info.presenceState, lastSeen = info.lastSeen))
+                            }
+                        } else if ((now - peer.lastSeen) > 15000 && (peer.isConnected || peer.presenceState != "OFFLINE")) {
                             chatDao.insertPeer(peer.copy(isConnected = false, presenceState = "OFFLINE"))
                         }
                     }
                 }
 
-                // Process scheduled messages that are due
-                processPendingScheduledMessages()
+                // Process scheduled messages asynchronously so unreachable peers don't stall presence heartbeats
+                viewModelScope.launch {
+                    processPendingScheduledMessages()
+                }
             }
         }
 
@@ -592,7 +610,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 firebaseService.logPeerConnected(trimmedIp, isManual = true)
                 selectPeer(trimmedIp, peerName)
-                _pendingDeepLinkChat.tryEmit(Unit)
+                _pendingDeepLinkToChat.value = true
             }
         }
     }
@@ -672,7 +690,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun updateNickname(newName: String) {
         if (newName.isNotBlank()) {
             val trimmed = newName.trim()
-            _uiState.value = _uiState.value.copy(myName = trimmed)
+            _uiState.update { it.copy(myName = trimmed) }
             viewModelScope.launch {
                 userPreferencesRepository.setMyNickname(trimmed)
             }
@@ -681,23 +699,42 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectPeer(address: String?, name: String?) {
-        _isMessageHistoryLoading.value = true
-        viewModelScope.launch {
-            kotlinx.coroutines.delay(600)
-            _isMessageHistoryLoading.value = false
+        val cachedPeer = if (address != null) savedPeers.value.find { it.address == address } else null
+        _uiState.update {
+            it.copy(
+                selectedPeerAddress = address,
+                selectedPeerName = name ?: address,
+                isSelectedPeerBlocked = cachedPeer?.isBlocked == true,
+                isPeerTyping = false,
+                activePeerConnectionState = if (cachedPeer != null && !cachedPeer.isConnected && address != "GROUP") "OFFLINE" else "CONNECTED",
+                isSearchActive = false,
+                searchQuery = ""
+            )
         }
+
+        messageHistoryLoadingJob?.cancel()
+        _isMessageHistoryLoading.value = address != null
+        if (address != null) {
+            messageHistoryLoadingJob = viewModelScope.launch {
+                kotlinx.coroutines.delay(350)
+                _isMessageHistoryLoading.value = false
+            }
+        }
+
         activeChatbotJob?.cancel()
         _isChatbotStreaming.value = false
         _chatbotMessages.value = chatbotHistoryStore.getHistory(address ?: "GLOBAL")
 
-        viewModelScope.launch {
-            val peer = if (address != null) chatDao.getPeer(address) else null
-            _uiState.value = _uiState.value.copy(
-                selectedPeerAddress = address,
-                selectedPeerName = name ?: address,
-                isSelectedPeerBlocked = peer?.isBlocked == true
-            )
-            if (address != null) {
+        if (address != null) {
+            viewModelScope.launch {
+                val peer = chatDao.getPeer(address)
+                _uiState.update { state ->
+                    if (state.selectedPeerAddress == address) {
+                        state.copy(isSelectedPeerBlocked = peer?.isBlocked == true)
+                    } else {
+                        state
+                    }
+                }
                 markSelectedChatAsRead()
             }
         }
@@ -726,19 +763,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleReaction(message: ChatMessage, emoji: String) {
         viewModelScope.launch {
-            val current = message.reactions
-            val updatedReactions = if (current.isBlank()) {
-                emoji
-            } else if (current.split(",").contains(emoji)) {
-                current.split(",").filter { it != emoji }.joinToString(",")
+            val existing = message.reactions.split(",").filter { it.isNotBlank() }.toMutableList()
+            val isAdding = !existing.contains(emoji)
+            if (isAdding) {
+                existing.add(emoji)
             } else {
-                "$current,$emoji"
+                existing.remove(emoji)
             }
+            val updatedReactions = existing.joinToString(",")
             chatDao.updateMessageReactions(message.id, updatedReactions)
-            firebaseService.logReactionAdded(emoji)
+            if (isAdding) {
+                firebaseService.logReactionAdded(emoji)
+            }
 
             if (message.peerAddress != "GROUP" && message.peerAddress != "127.0.0.1") {
-                p2pManager.sendReaction(message.peerAddress, _uiState.value.myName, message.timestamp, emoji)
+                p2pManager.sendReaction(
+                    targetIp = message.peerAddress,
+                    myName = _uiState.value.myName,
+                    msgTimestamp = message.timestamp,
+                    reactionEmoji = emoji,
+                    isAdded = isAdding
+                )
             }
         }
     }
@@ -768,7 +813,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportTranscriptAsJson(messages: List<ChatMessage>, peerName: String): String {
         val jsonArray = org.json.JSONArray()
-        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.getDefault())
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
         for (msg in messages) {
             val obj = org.json.JSONObject().apply {
                 put("id", msg.id)
@@ -810,7 +857,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             p2pManager.setBlockedPeers(blocked)
             firebaseService.logPeerBlocked(address)
             if (_uiState.value.selectedPeerAddress == address) {
-                _uiState.value = _uiState.value.copy(isSelectedPeerBlocked = true)
+                _uiState.update { if (it.selectedPeerAddress == address) it.copy(isSelectedPeerBlocked = true) else it }
             }
         }
     }
@@ -822,7 +869,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             p2pManager.setBlockedPeers(blocked)
             firebaseService.logEvent("peer_unblocked", mapOf("peer_hash" to address.hashCode().toString()))
             if (_uiState.value.selectedPeerAddress == address) {
-                _uiState.value = _uiState.value.copy(isSelectedPeerBlocked = false)
+                _uiState.update { if (it.selectedPeerAddress == address) it.copy(isSelectedPeerBlocked = false) else it }
             }
         }
     }
@@ -995,14 +1042,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSearchQuery(query: String) {
-        _uiState.value = _uiState.value.copy(searchQuery = query)
+        _uiState.update { it.copy(searchQuery = query) }
     }
 
     fun setSearchActive(active: Boolean) {
-        _uiState.value = _uiState.value.copy(
-            isSearchActive = active,
-            searchQuery = if (!active) "" else _uiState.value.searchQuery
-        )
+        _uiState.update {
+            it.copy(
+                isSearchActive = active,
+                searchQuery = if (!active) "" else it.searchQuery
+            )
+        }
     }
 
     fun toggleSearch() {
@@ -1122,7 +1171,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun reconnectPeer(address: String) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(activePeerConnectionState = "RECONNECTING")
+            _uiState.update { it.copy(activePeerConnectionState = "RECONNECTING") }
             kotlinx.coroutines.delay(600)
             val existing = chatDao.getPeer(address)
             val peerName = existing?.name ?: _uiState.value.selectedPeerName ?: address
@@ -1147,9 +1196,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (isConnected && address != "GROUP") {
                 p2pManager.exchangeKeyWithPeer(address)
             }
-            _uiState.value = _uiState.value.copy(
-                activePeerConnectionState = if (isConnected) "CONNECTED" else "OFFLINE"
-            )
+            _uiState.update { state ->
+                if (state.selectedPeerAddress == address) {
+                    state.copy(activePeerConnectionState = if (isConnected) "CONNECTED" else "OFFLINE")
+                } else {
+                    state
+                }
+            }
         }
     }
 
@@ -1192,56 +1245,68 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun processPendingScheduledMessages() {
-        val now = System.currentTimeMillis()
-        val pending = chatDao.getPendingScheduledMessages(now)
-        val myName = _uiState.value.myName
+        if (!isProcessingScheduled.compareAndSet(false, true)) return
+        try {
+            val now = System.currentTimeMillis()
+            val pending = chatDao.getPendingScheduledMessages(now)
+            val myName = _uiState.value.myName
 
-        for (msg in pending) {
-            val peerAddress = msg.peerAddress
-            val sendTimestamp = System.currentTimeMillis()
-            if (peerAddress == "GROUP") {
-                val allPeers = chatDao.getAllPeersList()
-                var anySent = false
-                for (peer in allPeers) {
-                    if (!peer.isBlocked && peer.address != "GROUP") {
-                        val ok = p2pManager.sendMessage(
-                            targetIp = peer.address,
+            for (msg in pending) {
+                val peerAddress = msg.peerAddress
+                val sendTimestamp = System.currentTimeMillis()
+                if (peerAddress == "GROUP") {
+                    val allPeers = chatDao.getAllPeersList()
+                    var anySent = false
+                    for (peer in allPeers) {
+                        if (!peer.isBlocked && peer.address != "GROUP") {
+                            val ok = p2pManager.sendMessage(
+                                targetIp = peer.address,
+                                text = msg.text,
+                                myName = myName,
+                                attachmentType = msg.attachmentType,
+                                attachmentData = msg.attachmentData,
+                                messageTimestamp = sendTimestamp
+                            )
+                            if (ok) anySent = true
+                        }
+                    }
+                    chatDao.updateMessageStatusAndTimestamp(msg.id, if (anySent) "DELIVERED" else "SENT", sendTimestamp)
+                } else {
+                    val peer = chatDao.getPeer(peerAddress)
+                    if (peer?.isBlocked == true) {
+                        chatDao.updateMessageStatus(msg.id, "FAILED")
+                        continue
+                    }
+                    val isDiscovered = p2pManager.discoveredPeers.value.containsKey(peerAddress)
+                    if (peer?.isConnected == true || isDiscovered) {
+                        val success = p2pManager.sendMessage(
+                            targetIp = peerAddress,
                             text = msg.text,
                             myName = myName,
                             attachmentType = msg.attachmentType,
                             attachmentData = msg.attachmentData,
                             messageTimestamp = sendTimestamp
                         )
-                        if (ok) anySent = true
-                    }
-                }
-                chatDao.updateMessageStatusAndTimestamp(msg.id, if (anySent) "DELIVERED" else "SENT", sendTimestamp)
-            } else {
-                // Check if peer is reachable
-                val peer = chatDao.getPeer(peerAddress)
-                val isDiscovered = p2pManager.discoveredPeers.value.containsKey(peerAddress)
-                if (peer?.isConnected == true || isDiscovered) {
-                    val success = p2pManager.sendMessage(
-                        targetIp = peerAddress,
-                        text = msg.text,
-                        myName = myName,
-                        attachmentType = msg.attachmentType,
-                        attachmentData = msg.attachmentData,
-                        messageTimestamp = sendTimestamp
-                    )
-                    if (success) {
-                        chatDao.updateMessageStatusAndTimestamp(msg.id, "DELIVERED", sendTimestamp)
+                        if (success) {
+                            chatDao.updateMessageStatusAndTimestamp(msg.id, "DELIVERED", sendTimestamp)
+                        }
                     }
                 }
             }
+        } finally {
+            isProcessingScheduled.set(false)
         }
     }
 
     fun archivePeer(address: String) {
         viewModelScope.launch {
             chatDao.updatePeerArchivedStatus(address, true)
-            if (_uiState.value.selectedPeerAddress == address) {
-                _uiState.value = _uiState.value.copy(selectedPeerAddress = null, selectedPeerName = null)
+            _uiState.update { state ->
+                if (state.selectedPeerAddress == address) {
+                    state.copy(selectedPeerAddress = null, selectedPeerName = null)
+                } else {
+                    state
+                }
             }
         }
     }
@@ -1274,11 +1339,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setPowerSaverEnabled(enabled: Boolean) {
+        p2pManager.setForcePowerSaver(enabled)
         viewModelScope.launch {
             userPreferencesRepository.setPowerSaverEnabled(enabled)
             P2PBackgroundSyncScheduler.schedulePeriodicSync(getApplication(), enabled)
         }
-        p2pManager.checkBatteryState()
     }
 
     fun setBackgroundSyncEnabled(enabled: Boolean) {
@@ -1329,17 +1394,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun updateDailyDataStats(bytes: Long, isOutgoing: Boolean) {
-        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val todayStr = sdf.format(java.util.Date())
         val prefs = getApplication<Application>().getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
         val key = if (isOutgoing) "data_sent_$todayStr" else "data_recv_$todayStr"
         val current = prefs.getLong(key, 0L)
-        prefs.edit().putLong(key, current + bytes).apply()
+        prefs.edit { putLong(key, current + bytes) }
     }
 
     fun getDailyDataStats(): List<Pair<String, Pair<Long, Long>>> {
-        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-        val labelSdf = java.text.SimpleDateFormat("E", java.util.Locale.getDefault())
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val labelSdf = java.text.SimpleDateFormat("E", Locale.getDefault())
         val prefs = getApplication<Application>().getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
         val calendar = java.util.Calendar.getInstance()
         val stats = mutableListOf<Pair<String, Pair<Long, Long>>>()
@@ -1370,7 +1435,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sendVoiceRecording() {
         viewModelScope.launch {
-            val clipResult = voiceRecorderManager.stopRecording()
+            val clipResult = voiceRecorderManager.stopRecordingAsync()
             if (clipResult != null) {
                 val jsonMeta = org.json.JSONObject().apply {
                     put("durationSec", clipResult.durationSec)
@@ -1381,7 +1446,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }.toString()
                 firebaseService.logVoiceClipRecorded(
                     durationSec = clipResult.durationSec,
-                    sizeKb = clipResult.fileSize.replace(" KB", "").toFloatOrNull() ?: 0f
+                    sizeKb = clipResult.sizeBytes / 1024f
                 )
                 sendAttachment(text = "", attachmentType = "VOICE", attachmentData = jsonMeta)
             }
@@ -1403,7 +1468,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             userPreferencesRepository.setAutoPurgeDuration(duration)
         }
-        if (duration != "OFF") {
+        if (duration != "OFF" && isAutoPurgeEnabled.value) {
             viewModelScope.launch {
                 purgeOldMessages(duration)
             }
@@ -1480,9 +1545,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val blePeers: StateFlow<Map<String, com.example.network.BleDiscoveredPeer>> = p2pManager.blePeers
 
     fun connectToPeerFromQrScan(ip: String, name: String, publicKeyBase64: String? = null) {
+        val trimmedIp = ip.trim()
+        val cleanName = name.trim().ifBlank { trimmedIp }
+        if (trimmedIp.isBlank()) return
+        // Select immediately so navigating to ChatScreen displays the scanned peer right away
+        selectPeer(trimmedIp, cleanName)
         viewModelScope.launch {
-            val trimmedIp = ip.trim()
-            val cleanName = name.trim().ifBlank { trimmedIp }
             val existing = chatDao.getPeer(trimmedIp)
             val validPub = publicKeyBase64?.trim()?.takeIf { p2pManager.cryptoManager.isValidPublicKey(it) }
             if (validPub != null) {
@@ -1507,13 +1575,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 if (validPub == null) {
                     p2pManager.exchangeKeyWithPeer(trimmedIp)
                 }
-                p2pManager.sendMessage(
+                val handshakeText = "🤝 E2EE P2P Handshake established via QR pairing!"
+                val ts = System.currentTimeMillis()
+                val sent = p2pManager.sendMessage(
                     targetIp = trimmedIp,
                     myName = _uiState.value.myName,
-                    text = "🤝 E2EE P2P Handshake established via QR pairing!"
+                    text = handshakeText,
+                    messageTimestamp = ts
                 )
+                if (sent) {
+                    chatDao.insertMessage(
+                        ChatMessage(
+                            peerAddress = trimmedIp,
+                            senderName = _uiState.value.myName,
+                            text = handshakeText,
+                            timestamp = ts,
+                            isOutgoing = true,
+                            status = "DELIVERED"
+                        )
+                    )
+                }
             }
-            selectPeer(trimmedIp, cleanName)
         }
     }
     fun triggerDiscoveryRefresh() {
@@ -1671,8 +1753,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val bitmap = withContext(Dispatchers.IO) {
                 try {
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     context.contentResolver.openInputStream(uri)?.use { stream ->
-                        android.graphics.BitmapFactory.decodeStream(stream)
+                        android.graphics.BitmapFactory.decodeStream(stream, null, bounds)
+                    }
+                    var sample = 1
+                    val maxEdge = com.example.ai.AiModelConfig.MAX_UPLOAD_IMAGE_DIMENSION_PX * 2
+                    while ((bounds.outWidth / sample) > maxEdge || (bounds.outHeight / sample) > maxEdge) {
+                        sample *= 2
+                    }
+                    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        android.graphics.BitmapFactory.decodeStream(stream, null, opts)
                     }
                 } catch (e: Exception) {
                     android.util.Log.e("ChatViewModel", "Failed to decode photo for AI Vision Check", e)
@@ -1972,6 +2064,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun clearChatbotHistory() {
         activeChatbotJob?.cancel()
         _isChatbotStreaming.value = false
+        lastChatbotPrompt = null
         val threadKey = _uiState.value.selectedPeerAddress ?: "GLOBAL"
         chatbotHistoryStore.clearHistory(threadKey)
         _chatbotMessages.value = emptyList()
@@ -2048,7 +2141,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         activeChatbotJob?.cancel()
+        messageHistoryLoadingJob?.cancel()
+        lastVisionBitmap = null
         quotaManager.detachCloudListener()
+        com.example.util.P2PExceptionHandler.detachFirebaseService()
+        firebaseService.release()
         speechHelper.destroy()
         connectivityMonitor.unregister()
         voiceRecorderManager.release()

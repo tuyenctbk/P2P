@@ -2,6 +2,8 @@ package com.example
 
 import android.content.Intent
 import android.os.Bundle
+import android.text.TextUtils
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
@@ -13,6 +15,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ai.attemptAutoSignIn
@@ -30,7 +34,9 @@ class MainActivity : ComponentActivity() {
         // Configure Firebase App Check before Compose UI, ViewModels, or Firebase AI calls run.
         configureAppCheck(this, intent)
         enableEdgeToEdge()
-        handleIntent(intent)
+        if (savedInstanceState == null) {
+            handleIntent(intent)
+        }
         setContent {
             // Initialize all ActivityResult launchers once at the top-level Activity entry point,
             // outside wrapped locale contexts and nested NavHost/ChatScreen composables.
@@ -72,8 +78,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val layoutDirection = remember(currentLocale) {
+                if (TextUtils.getLayoutDirectionFromLocale(currentLocale) == View.LAYOUT_DIRECTION_RTL) {
+                    LayoutDirection.Rtl
+                } else {
+                    LayoutDirection.Ltr
+                }
+            }
+
             CompositionLocalProvider(
                 LocalContext provides localizedContext,
+                LocalLayoutDirection provides layoutDirection,
                 LocalActivityResultRegistryOwner provides this@MainActivity
             ) {
                 MyApplicationTheme(

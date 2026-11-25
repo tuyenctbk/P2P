@@ -63,7 +63,9 @@ class P2PBackgroundSyncWorker(
             val pendingScheduled = chatDao.getPendingScheduledMessages(now)
             if (pendingScheduled.isNotEmpty()) {
                 Log.i(TAG, "Background sync: Processing ${pendingScheduled.size} pending scheduled messages")
-                val activePeers = chatDao.getAllPeersList().filter { !it.isBlocked }
+                val allPeers = chatDao.getAllPeersList()
+                val blockedAddresses = allPeers.filter { it.isBlocked }.map { it.address }.toSet()
+                val activePeers = allPeers.filter { !it.isBlocked }
                 val p2pManager = P2PNetworkManager(appContext, startListeners = false)
 
                 try {
@@ -85,6 +87,8 @@ class P2PBackgroundSyncWorker(
                                 }
                             }
                             chatDao.updateMessageStatusAndTimestamp(msg.id, if (anySent) "DELIVERED" else "SENT", sendTimestamp)
+                        } else if (blockedAddresses.contains(msg.peerAddress)) {
+                            chatDao.updateMessageStatus(msg.id, "FAILED")
                         } else {
                             val sent = p2pManager.sendMessage(
                                 targetIp = msg.peerAddress,

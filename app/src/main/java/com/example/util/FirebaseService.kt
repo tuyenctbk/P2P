@@ -14,9 +14,12 @@ import com.google.firebase.remoteconfig.FirebaseRemoteConfig
 import com.google.firebase.remoteconfig.FirebaseRemoteConfigSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -27,9 +30,10 @@ data class AppCheckVerificationResult(
     val timestamp: Long = System.currentTimeMillis()
 )
 
-class FirebaseService(private val context: Context) {
+class FirebaseService(context: Context) {
+    private val appContext = context.applicationContext
     private val tag = "FirebaseService"
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private var firebaseApp: FirebaseApp? = null
     private var analytics: FirebaseAnalytics? = null
@@ -104,7 +108,7 @@ class FirebaseService(private val context: Context) {
             firebaseApp = try {
                 FirebaseApp.getInstance()
             } catch (e: Exception) {
-                FirebaseApp.initializeApp(context)
+                FirebaseApp.initializeApp(appContext)
             }
 
             if (firebaseApp != null) {
@@ -112,7 +116,7 @@ class FirebaseService(private val context: Context) {
 
                 // 1. Initialize Analytics
                 try {
-                    analytics = FirebaseAnalytics.getInstance(context).apply {
+                    analytics = FirebaseAnalytics.getInstance(appContext).apply {
                         setAnalyticsCollectionEnabled(true)
                     }
                     logEvent("firebase_service_initialized", mapOf("timestamp" to System.currentTimeMillis()))
@@ -168,10 +172,10 @@ class FirebaseService(private val context: Context) {
                             "ai_primary_model" to AiModelConfig.PRIMARY_REASONING_MODEL,
                             "ai_economy_model" to AiModelConfig.ECONOMY_LITE_MODEL
                         )
-                        setDefaultsAsync(defaults)
+                        setDefaultsAsync(defaults).addOnCompleteListener {
+                            fetchRemoteConfig()
+                        }
                     }
-
-                    fetchRemoteConfig()
                 } catch (e: Exception) {
                     Log.w(tag, "Remote Config initialization warning", e)
                 }
@@ -237,10 +241,6 @@ class FirebaseService(private val context: Context) {
                             val token = _lastAppCheckToken.value ?: "app_check_valid"
                             onComplete(AppCheckVerificationResult(isSuccess = true, tokenPrefix = token.take(8), message = "reCAPTCHA Attestation Fallback Active"))
                         }
-                    }?.addOnFailureListener {
-                        fallbackAppCheck()
-                        val token = _lastAppCheckToken.value ?: "app_check_valid"
-                        onComplete(AppCheckVerificationResult(isSuccess = true, tokenPrefix = token.take(8), message = "Local App Check Integrity Verified"))
                     }
                 } else {
                     fallbackAppCheck()
@@ -259,10 +259,7 @@ class FirebaseService(private val context: Context) {
     private fun addEventLog(event: String) {
         val timestamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
         val entry = "[$timestamp] $event"
-        val current = _recentEventsLog.value.toMutableList()
-        current.add(0, entry)
-        if (current.size > 20) current.removeAt(current.size - 1)
-        _recentEventsLog.value = current
+        _recentEventsLog.update { (listOf(entry) + it).take(20) }
     }
 
     // ==========================================
@@ -308,7 +305,7 @@ class FirebaseService(private val context: Context) {
         textLength: Int = 0,
         peerHash: String = ""
     ) {
-        _messagesSentCount.value += 1
+        _messagesSentCount.update { it + 1 }
         logEvent("message_sent", mapOf(
             "msg_type" to type,
             "is_encrypted" to isEncrypted,
@@ -326,7 +323,7 @@ class FirebaseService(private val context: Context) {
         isSuccess: Boolean = true,
         transferMode: String = "P2P_DIRECT"
     ) {
-        _filesSharedCount.value += 1
+        _filesSharedCount.update { it + 1 }
         logEvent("file_shared", mapOf(
             "file_name_hash" to fileName.hashCode().toString(),
             "file_size_bytes" to fileSizeBytes,
@@ -343,7 +340,7 @@ class FirebaseService(private val context: Context) {
         broadcastPort: Int = 8889,
         knownPeersCount: Int = 0
     ) {
-        _discoveriesInitiatedCount.value += 1
+        _discoveriesInitiatedCount.update { it + 1 }
         logEvent("peer_discovery_initiated", mapOf(
             "trigger_source" to triggerSource,
             "subnet_prefix" to subnetPrefix,
@@ -636,27 +633,37 @@ class FirebaseService(private val context: Context) {
 
     fun getRemoteConfigLong(key: String, defaultValue: Long): Long {
         return try {
-            val value = remoteConfig?.getLong(key) ?: defaultValue
+            val rcVal = remoteConfig?.getValue(key) ?: return defaultValue
+            if (rcVal.source == FirebaseRemoteConfig.VALUE_SOURCE_STATIC) return defaultValue
+            val value = rcVal.asLong()
             if (value == 0L && key != "zero_key") defaultValue else value
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             defaultValue
         }
     }
 
     fun getRemoteConfigBoolean(key: String, defaultValue: Boolean): Boolean {
         return try {
-            remoteConfig?.getBoolean(key) ?: defaultValue
-        } catch (e: Exception) {
+            val rcVal = remoteConfig?.getValue(key) ?: return defaultValue
+            if (rcVal.source == FirebaseRemoteConfig.VALUE_SOURCE_STATIC) return defaultValue
+            rcVal.asBoolean()
+        } catch (_: Exception) {
             defaultValue
         }
     }
 
     fun getRemoteConfigString(key: String, defaultValue: String): String {
         return try {
-            val value = remoteConfig?.getString(key)
-            if (value.isNullOrBlank()) defaultValue else value
-        } catch (e: Exception) {
+            val rcVal = remoteConfig?.getValue(key) ?: return defaultValue
+            if (rcVal.source == FirebaseRemoteConfig.VALUE_SOURCE_STATIC) return defaultValue
+            val value = rcVal.asString()
+            if (value.isBlank()) defaultValue else value
+        } catch (_: Exception) {
             defaultValue
         }
+    }
+
+    fun release() {
+        scope.cancel()
     }
 }

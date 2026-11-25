@@ -9,7 +9,6 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -31,7 +30,7 @@ data class PeerEmblemSpec(
 object PeerEmblemCanvasGenerator {
 
     fun buildDeterministicSpec(seedText: String, ownerName: String, fingerprint: String): PeerEmblemSpec {
-        val hash = abs(seedText.ifBlank { ownerName }.hashCode())
+        val hash = seedText.ifBlank { ownerName }.hashCode() and 0x7fffffff
         val palettes = listOf(
             "#312E81" to "#06B6D4",
             "#064E3B" to "#34D399",

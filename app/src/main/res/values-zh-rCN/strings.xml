@@ -79,7 +79,7 @@
     <string name="manage_blocked_connections">管理已屏蔽连接 (%1$d)</string>
     <string name="unblock">解除屏蔽</string>
     <string name="peer_ip">节点 IP: %1$s</string>
-    <string name="call_quality">高清 60FPS • 0%% 丢包率</string>
+    <string name="call_quality" formatted="false">高清 60FPS • 0% 丢包率</string>
     <string name="e2e_secured">端到端 P2P 加密保护</string>
     <string name="you_camera">您 (摄像头)</string>
     <string name="mute">静音</string>
@@ -110,7 +110,7 @@
     <string name="gemini_thinking">Thinking…</string>
     <string name="gemini_use_in_chat">Use in Chat</string>
     <string name="ai_credits_label">AI 额度</string>
-    <string name="ai_byok_badge">BYOK · 100%%</string>
+    <string name="ai_byok_badge" formatted="false">BYOK · 100%</string>
     <string name="ai_switch_eco_lite">Switch to Eco Lite</string>
     <string name="ai_stretch_quota_desc">Stretch remaining quota with faster Eco Lite AI</string>
     <string name="ai_claim_grace_credits">Claim +3 Free Grace Credits This Month</string>

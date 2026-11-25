@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.util.Log
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
@@ -65,9 +64,55 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.ui.theme.SuccessGreen
+
+internal data class ParsedQrPeer(
+    val ip: String,
+    val name: String,
+    val pubKey: String?
+)
+
+private val IPV4_OR_HOST_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9.-]{2,251}[A-Za-z0-9]$")
+
+internal fun parseQrOrPeerInput(rawInput: String): ParsedQrPeer? {
+    val input = rawInput.trim()
+    if (input.isBlank()) return null
+
+    if (input.startsWith("p2pconnect://add?", ignoreCase = true)) {
+        return try {
+            val uri = input.toUri()
+            val ip = uri.getQueryParameter("ip")?.trim().orEmpty()
+            val name = uri.getQueryParameter("name")?.trim().orEmpty().ifBlank { "Peer" }
+            val pubKey = uri.getQueryParameter("pub")?.trim()?.ifBlank { null }
+            if (ip.isNotBlank() && IPV4_OR_HOST_REGEX.matches(ip) && ip.contains(".")) {
+                ParsedQrPeer(ip = ip, name = name, pubKey = pubKey)
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    if (input.contains("@")) {
+        val parts = input.split("@", limit = 2)
+        val parsedName = parts[0].trim().ifBlank { "Peer" }
+        val parsedIp = parts[1].trim()
+        if (parsedIp.contains(".") && IPV4_OR_HOST_REGEX.matches(parsedIp)) {
+            return ParsedQrPeer(ip = parsedIp, name = parsedName, pubKey = null)
+        }
+        return null
+    }
+
+    if (input.contains(".") && input.length >= 7 && IPV4_OR_HOST_REGEX.matches(input)) {
+        return ParsedQrPeer(ip = input, name = "Peer_$input", pubKey = null)
+    }
+
+    return null
+}
 
 @Composable
 fun QrScannerDialog(
@@ -254,22 +299,9 @@ fun QrScannerDialog(
                             return@Button
                         }
 
-                        if (input.startsWith("p2pconnect://add?", ignoreCase = true)) {
-                            try {
-                                val uri = Uri.parse(input)
-                                val ip = uri.getQueryParameter("ip")?.trim()
-                                val name = uri.getQueryParameter("name")?.trim().orEmpty().ifBlank { "Peer" }
-                                val pubKey = uri.getQueryParameter("pub")?.trim()?.ifBlank { null }
-                                if (!ip.isNullOrBlank()) {
-                                    onPeerScanned(ip, name, pubKey)
-                                    onDismiss()
-                                    return@Button
-                                }
-                            } catch (_: Exception) {}
-                        }
-
-                        if (input.contains(".") && input.length >= 7) {
-                            onPeerScanned(input, "Peer_$input", null)
+                        val parsed = parseQrOrPeerInput(input)
+                        if (parsed != null) {
+                            onPeerScanned(parsed.ip, parsed.name, parsed.pubKey)
                             onDismiss()
                         } else {
                             errorMessage = "Invalid IP or p2pconnect:// link format"
@@ -312,13 +344,16 @@ fun CameraXLivePreview(
     }
 
     DisposableEffect(lifecycleOwner, lensFacing) {
-        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(context.applicationContext)
         val executor = ContextCompat.getMainExecutor(context)
         var boundProvider: ProcessCameraProvider? = null
+        var isDisposed = false
 
         cameraProviderFuture.addListener({
+            if (isDisposed) return@addListener
             try {
                 val cameraProvider = cameraProviderFuture.get()
+                if (isDisposed) return@addListener
                 boundProvider = cameraProvider
                 val preview = Preview.Builder().build().also {
                     it.surfaceProvider = previewView.surfaceProvider
@@ -334,6 +369,7 @@ fun CameraXLivePreview(
         }, executor)
 
         onDispose {
+            isDisposed = true
             try {
                 boundProvider?.unbindAll()
             } catch (_: Exception) {}

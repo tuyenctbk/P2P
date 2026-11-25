@@ -79,7 +79,7 @@
     <string name="manage_blocked_connections">Gérer les connexions bloquées (%1$d)</string>
     <string name="unblock">Débloquer</string>
     <string name="peer_ip">IP du pair : %1$s</string>
-    <string name="call_quality">HD 60FPS • 0%% Perte de paquets</string>
+    <string name="call_quality" formatted="false">HD 60FPS • 0% Perte de paquets</string>
     <string name="e2e_secured">P2P SÉCURISÉ E2E</string>
     <string name="you_camera">Vous (Caméra)</string>
     <string name="mute">Muet</string>
@@ -110,7 +110,7 @@
     <string name="gemini_thinking">Thinking…</string>
     <string name="gemini_use_in_chat">Use in Chat</string>
     <string name="ai_credits_label">Crédits IA</string>
-    <string name="ai_byok_badge">BYOK · 100%%</string>
+    <string name="ai_byok_badge" formatted="false">BYOK · 100%</string>
     <string name="ai_switch_eco_lite">Switch to Eco Lite</string>
     <string name="ai_stretch_quota_desc">Stretch remaining quota with faster Eco Lite AI</string>
     <string name="ai_claim_grace_credits">Claim +3 Free Grace Credits This Month</string>

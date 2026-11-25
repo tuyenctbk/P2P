@@ -8,6 +8,7 @@ import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
 /**
@@ -23,8 +24,10 @@ class NsdDiscoveryManager(context: Context) {
     }
 
     private val resolveExecutor = Executors.newSingleThreadExecutor()
+    private val activeInfoCallbacks = CopyOnWriteArrayList<Any>()
     private var registrationListener: NsdManager.RegistrationListener? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
+    @Volatile
     private var registeredServiceName: String? = null
 
     private val _nsdStatus = MutableStateFlow("IDLE")
@@ -126,29 +129,34 @@ class NsdDiscoveryManager(context: Context) {
     ) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                manager.registerServiceInfoCallback(
-                    service,
-                    resolveExecutor,
-                    object : NsdManager.ServiceInfoCallback {
-                        override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {}
-                        override fun onServiceUpdated(info: NsdServiceInfo) {
-                            val ip = info.hostAddresses.firstOrNull { addr ->
-                                val host = addr.hostAddress ?: return@firstOrNull false
-                                !addr.isLoopbackAddress && host.indexOf(':') < 0
-                            }?.hostAddress ?: return
-                            val nameAttr = info.attributes["name"]?.let { String(it, Charsets.UTF_8) }
-                            val pubAttr = info.attributes["pub"]?.let { String(it, Charsets.UTF_8) }
-                            val peerName = nameAttr?.ifBlank { null } ?: info.serviceName.removePrefix("P2P_")
-                            onPeerResolved(ip, peerName, pubAttr)
-                            try {
-                                manager.unregisterServiceInfoCallback(this)
-                            } catch (_: Exception) {}
-                        }
-
-                        override fun onServiceLost() {}
-                        override fun onServiceInfoCallbackUnregistered() {}
+                if (resolveExecutor.isShutdown) return
+                val cb = object : NsdManager.ServiceInfoCallback {
+                    override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
+                        activeInfoCallbacks.remove(this)
                     }
-                )
+
+                    override fun onServiceUpdated(info: NsdServiceInfo) {
+                        val ip = info.hostAddresses.firstOrNull { addr ->
+                            val host = addr.hostAddress ?: return@firstOrNull false
+                            !addr.isLoopbackAddress && host.indexOf(':') < 0
+                        }?.hostAddress ?: return
+                        val nameAttr = info.attributes["name"]?.let { String(it, Charsets.UTF_8) }
+                        val pubAttr = info.attributes["pub"]?.let { String(it, Charsets.UTF_8) }
+                        val peerName = nameAttr?.ifBlank { null } ?: info.serviceName.removePrefix("P2P_")
+                        onPeerResolved(ip, peerName, pubAttr)
+                        activeInfoCallbacks.remove(this)
+                        try {
+                            manager.unregisterServiceInfoCallback(this)
+                        } catch (_: Exception) {}
+                    }
+
+                    override fun onServiceLost() {}
+                    override fun onServiceInfoCallbackUnregistered() {
+                        activeInfoCallbacks.remove(this)
+                    }
+                }
+                activeInfoCallbacks.add(cb)
+                manager.registerServiceInfoCallback(service, resolveExecutor, cb)
             } else {
                 manager.resolveService(service, object : NsdManager.ResolveListener {
                     override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
@@ -171,6 +179,17 @@ class NsdDiscoveryManager(context: Context) {
 
     fun stop() {
         val manager = nsdManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val callbacks = activeInfoCallbacks.toList()
+            activeInfoCallbacks.clear()
+            for (cb in callbacks) {
+                if (cb is NsdManager.ServiceInfoCallback) {
+                    try {
+                        manager.unregisterServiceInfoCallback(cb)
+                    } catch (_: Exception) {}
+                }
+            }
+        }
         discoveryListener?.let {
             try {
                 manager.stopServiceDiscovery(it)
@@ -186,6 +205,13 @@ class NsdDiscoveryManager(context: Context) {
         registrationListener = null
         registeredServiceName = null
         _nsdStatus.value = "IDLE"
+    }
+
+    fun shutdown() {
+        stop()
+        try {
+            resolveExecutor.shutdownNow()
+        } catch (_: Exception) {}
     }
 
     companion object {

@@ -40,9 +40,16 @@ fun P2PChatNavGraph(
 ) {
     val isOnboardingCompleted by viewModel.isOnboardingCompleted.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pendingDeepLinkToChat by viewModel.pendingDeepLinkToChat.collectAsStateWithLifecycle()
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+
+    val safePopBackStack: () -> Unit = {
+        if (navController.previousBackStackEntry != null) {
+            navController.popBackStack()
+        }
+    }
 
     LaunchedEffect(currentRoute) {
         if (currentRoute != null) {
@@ -50,11 +57,12 @@ fun P2PChatNavGraph(
         }
     }
 
-    // Automatically open Chat when launched or resumed via p2pconnect://add deep link
-    LaunchedEffect(Unit) {
-        viewModel.pendingDeepLinkChat.collect {
-            val destination = navController.currentDestination?.route
-            if (destination != Screen.Chat.route) {
+    // Automatically open Chat when launched or resumed via p2pconnect://add deep link,
+    // waiting until Splash completes so Splash never navigates over the deep-linked Chat screen.
+    LaunchedEffect(pendingDeepLinkToChat, currentRoute) {
+        if (pendingDeepLinkToChat && currentRoute != null && currentRoute != Screen.Splash.route) {
+            viewModel.consumePendingDeepLinkChat()
+            if (currentRoute != Screen.Chat.route) {
                 navController.navigate(Screen.Chat.route) {
                     launchSingleTop = true
                 }
@@ -72,7 +80,11 @@ fun P2PChatNavGraph(
             SplashScreen(
                 isOnboardingCompleted = isOnboardingCompleted,
                 onSplashComplete = { completed ->
-                    val target = if (completed) Screen.Home.route else Screen.Onboarding.route
+                    val hasDeepLink = viewModel.pendingDeepLinkToChat.value
+                    if (hasDeepLink && !completed) {
+                        viewModel.completeOnboarding()
+                    }
+                    val target = if (completed || hasDeepLink) Screen.Home.route else Screen.Onboarding.route
                     navController.navigate(target) {
                         popUpTo(Screen.Splash.route) { inclusive = true }
                     }
@@ -119,7 +131,7 @@ fun P2PChatNavGraph(
             ChatScreen(
                 viewModel = viewModel,
                 actionLaunchers = actionLaunchers,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = safePopBackStack,
                 onNavigateToVideoCall = { navController.navigate(Screen.VideoCall.route) }
             )
         }
@@ -141,14 +153,14 @@ fun P2PChatNavGraph(
             SettingsScreen(
                 viewModel = viewModel,
                 actionLaunchers = actionLaunchers,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = safePopBackStack,
                 onNavigateToBlockedUsers = { navController.navigate(Screen.BlockedUsers.route) }
             )
         }
         composable(Screen.BlockedUsers.route) {
             BlockedUsersScreen(
                 viewModel = viewModel,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = safePopBackStack
             )
         }
         composable(Screen.VideoCall.route) {
@@ -157,7 +169,7 @@ fun P2PChatNavGraph(
                 peerName = activeState.selectedPeerName ?: "Peer",
                 peerAddress = activeState.selectedPeerAddress ?: "127.0.0.1",
                 actionLaunchers = actionLaunchers,
-                onEndCall = { navController.popBackStack() }
+                onEndCall = safePopBackStack
             )
         }
     }

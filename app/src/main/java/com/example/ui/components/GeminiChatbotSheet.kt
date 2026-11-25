@@ -317,8 +317,8 @@ fun GeminiChatbotSheet(
                                 turn = turn,
                                 onUseReplyInChat = onUseReplyInChat,
                                 onCopy = { textToCopy ->
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("Gemini Response", textToCopy))
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Gemini Response", textToCopy))
                                     Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
                                 }
                             )

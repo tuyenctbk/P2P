@@ -6,6 +6,7 @@ import android.util.Base64
 import android.util.Log
 import com.example.data.ChatMessage
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.Schema
@@ -26,6 +27,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -71,12 +73,30 @@ class P2PAiRouter(
     private val quotaManager: UsageQuotaManager = UsageQuotaManager,
     private val byokKeyStore: ByokKeyStore
 ) {
-    private val primaryModel by lazy {
-        Firebase.ai.generativeModel(modelName = AiModelConfig.PRIMARY_REASONING_MODEL)
+    private val modelCacheLock = Any()
+    private var cachedPrimaryModel: Pair<String, GenerativeModel>? = null
+    private var cachedEconomyModel: Pair<String, GenerativeModel>? = null
+    private var cachedPrimaryEmblemModel: Pair<String, GenerativeModel>? = null
+    private var cachedEconomyEmblemModel: Pair<String, GenerativeModel>? = null
+
+    private fun getPrimaryModel(): GenerativeModel = synchronized(modelCacheLock) {
+        val name = AiModelConfig.PRIMARY_REASONING_MODEL
+        val current = cachedPrimaryModel
+        if (current != null && current.first == name) {
+            current.second
+        } else {
+            Firebase.ai.generativeModel(modelName = name).also { cachedPrimaryModel = name to it }
+        }
     }
 
-    private val economyModel by lazy {
-        Firebase.ai.generativeModel(modelName = AiModelConfig.ECONOMY_LITE_MODEL)
+    private fun getEconomyModel(): GenerativeModel = synchronized(modelCacheLock) {
+        val name = AiModelConfig.ECONOMY_LITE_MODEL
+        val current = cachedEconomyModel
+        if (current != null && current.first == name) {
+            current.second
+        } else {
+            Firebase.ai.generativeModel(modelName = name).also { cachedEconomyModel = name to it }
+        }
     }
 
     private val emblemSchema = Schema.obj(
@@ -93,24 +113,36 @@ class P2PAiRouter(
         )
     )
 
-    private val primaryEmblemModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = AiModelConfig.PRIMARY_REASONING_MODEL,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = emblemSchema
-            }
-        )
+    private fun getPrimaryEmblemModel(): GenerativeModel = synchronized(modelCacheLock) {
+        val name = AiModelConfig.PRIMARY_REASONING_MODEL
+        val current = cachedPrimaryEmblemModel
+        if (current != null && current.first == name) {
+            current.second
+        } else {
+            Firebase.ai.generativeModel(
+                modelName = name,
+                generationConfig = generationConfig {
+                    responseMimeType = "application/json"
+                    responseSchema = emblemSchema
+                }
+            ).also { cachedPrimaryEmblemModel = name to it }
+        }
     }
 
-    private val economyEmblemModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = AiModelConfig.ECONOMY_LITE_MODEL,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = emblemSchema
-            }
-        )
+    private fun getEconomyEmblemModel(): GenerativeModel = synchronized(modelCacheLock) {
+        val name = AiModelConfig.ECONOMY_LITE_MODEL
+        val current = cachedEconomyEmblemModel
+        if (current != null && current.first == name) {
+            current.second
+        } else {
+            Firebase.ai.generativeModel(
+                modelName = name,
+                generationConfig = generationConfig {
+                    responseMimeType = "application/json"
+                    responseSchema = emblemSchema
+                }
+            ).also { cachedEconomyEmblemModel = name to it }
+        }
     }
 
     private val byokHttpClient by lazy {
@@ -953,7 +985,7 @@ class P2PAiRouter(
         """.trimIndent()
     }
 
-    private fun buildFirebaseChatHistory(turns: List<ChatbotTurn>): List<Content> {
+    internal fun sanitizeChatTurns(turns: List<ChatbotTurn>): List<ChatbotTurn> {
         val window = turns
             .filter { !it.isStreaming && it.text.isNotBlank() }
             .takeLast(AiModelConfig.MAX_SLIDING_CONTEXT_TURNS * 2)
@@ -970,14 +1002,18 @@ class P2PAiRouter(
                 cleaned.add(turn)
             }
         }
-        return cleaned.map { turn ->
+        return cleaned
+    }
+
+    private fun buildFirebaseChatHistory(turns: List<ChatbotTurn>): List<Content> {
+        return sanitizeChatTurns(turns).map { turn ->
             val roleStr = if (turn.role == ChatbotRole.USER) "user" else "model"
             content(role = roleStr) { text(turn.text) }
         }
     }
 
     private suspend fun runTextModel(tier: AiCapabilityTier, prompt: String): String {
-        val model = if (tier == AiCapabilityTier.TIER_2_ECONOMY_LITE) economyModel else primaryModel
+        val model = if (tier == AiCapabilityTier.TIER_2_ECONOMY_LITE) getEconomyModel() else getPrimaryModel()
         val response = withTimeout(AiModelConfig.AI_REQUEST_TIMEOUT_MS) {
             model.generateContent(prompt)
         }
@@ -989,7 +1025,7 @@ class P2PAiRouter(
     }
 
     private suspend fun runVisionModel(tier: AiCapabilityTier, prompt: String, bitmap: Bitmap): String {
-        val model = if (tier == AiCapabilityTier.TIER_2_ECONOMY_LITE) economyModel else primaryModel
+        val model = if (tier == AiCapabilityTier.TIER_2_ECONOMY_LITE) getEconomyModel() else getPrimaryModel()
         val response = withTimeout(AiModelConfig.AI_REQUEST_TIMEOUT_MS) {
             model.generateContent(
                 content {
@@ -1006,7 +1042,7 @@ class P2PAiRouter(
     }
 
     private suspend fun runStructuredEmblemModel(tier: AiCapabilityTier, prompt: String): String {
-        val model = if (tier == AiCapabilityTier.TIER_2_ECONOMY_LITE) economyEmblemModel else primaryEmblemModel
+        val model = if (tier == AiCapabilityTier.TIER_2_ECONOMY_LITE) getEconomyEmblemModel() else getPrimaryEmblemModel()
         val response = withTimeout(AiModelConfig.AI_REQUEST_TIMEOUT_MS) {
             model.generateContent(prompt)
         }
@@ -1029,19 +1065,33 @@ class P2PAiRouter(
         val apiKey = byokKeyStore.getDecryptedApiKey()
             ?: throw IllegalStateException("BYOK key not configured")
         val contentsArray = JSONArray()
-        val window = history
-            .filter { !it.isStreaming && it.text.isNotBlank() }
-            .takeLast(AiModelConfig.MAX_SLIDING_CONTEXT_TURNS * 2)
-        for (turn in window) {
+        val sanitized = sanitizeChatTurns(history).toMutableList()
+        // Ensure the appended userMessage never produces consecutive "user" turns (Gemini REST 400).
+        if (sanitized.lastOrNull()?.role == ChatbotRole.USER) {
+            val prev = sanitized.removeAt(sanitized.lastIndex)
+            val mergedPrompt = if (prev.text == userMessage) userMessage else "${prev.text}\n$userMessage"
+            for (turn in sanitized) {
+                contentsArray.put(JSONObject().apply {
+                    put("role", if (turn.role == ChatbotRole.USER) "user" else "model")
+                    put("parts", JSONArray().put(JSONObject().put("text", turn.text)))
+                })
+            }
             contentsArray.put(JSONObject().apply {
-                put("role", if (turn.role == ChatbotRole.USER) "user" else "model")
-                put("parts", JSONArray().put(JSONObject().put("text", turn.text)))
+                put("role", "user")
+                put("parts", JSONArray().put(JSONObject().put("text", mergedPrompt)))
+            })
+        } else {
+            for (turn in sanitized) {
+                contentsArray.put(JSONObject().apply {
+                    put("role", if (turn.role == ChatbotRole.USER) "user" else "model")
+                    put("parts", JSONArray().put(JSONObject().put("text", turn.text)))
+                })
+            }
+            contentsArray.put(JSONObject().apply {
+                put("role", "user")
+                put("parts", JSONArray().put(JSONObject().put("text", userMessage)))
             })
         }
-        contentsArray.put(JSONObject().apply {
-            put("role", "user")
-            put("parts", JSONArray().put(JSONObject().put("text", userMessage)))
-        })
         val bodyJson = JSONObject().apply {
             put("system_instruction", JSONObject().apply {
                 put("parts", JSONArray().put(JSONObject().put("text", systemText)))
@@ -1142,6 +1192,9 @@ class P2PAiRouter(
         scaled.compress(Bitmap.CompressFormat.JPEG, AiModelConfig.UPLOAD_IMAGE_JPEG_QUALITY, baos)
         val bytes = baos.toByteArray()
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: scaled
+        if (scaled !== source && scaled !== decoded && !scaled.isRecycled) {
+            scaled.recycle()
+        }
         return DownscaledImage(decoded, bytes)
     }
 
@@ -1200,6 +1253,6 @@ class P2PAiRouter(
 
     private fun sha256(input: String): String {
         val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
+        return bytes.joinToString("") { "%02x".format(Locale.US, it) }
     }
 }

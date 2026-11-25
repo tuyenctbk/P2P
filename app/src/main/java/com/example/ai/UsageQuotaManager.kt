@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -195,6 +196,9 @@ object UsageQuotaManager {
     @Volatile
     private var initialized: Boolean = false
 
+    @Volatile
+    private var hydrated: Boolean = false
+
     private var listenerRegistration: ListenerRegistration? = null
     private var activeListeningUid: String? = null
 
@@ -267,7 +271,7 @@ object UsageQuotaManager {
         if (!initialized) {
             initialized = true
             scope.launch {
-                hydrateFromDataStoreAndRollover()
+                mutex.withLock { ensureHydratedLocked() }
                 refreshAuthAndCloudListener()
             }
         } else {
@@ -276,7 +280,8 @@ object UsageQuotaManager {
         }
     }
 
-    private suspend fun hydrateFromDataStoreAndRollover() {
+    private suspend fun ensureHydratedLocked() {
+        if (hydrated) return
         val ctx = appContext ?: return
         val prefs = ctx.quotaMirrorDataStore.data
             .catch { exception ->
@@ -288,59 +293,57 @@ object UsageQuotaManager {
             }
             .first()
 
-        mutex.withLock {
-            val currentMonth = currentMonthIso()
-            val user = auth?.currentUser
-            val baseAllowance = if (user != null) {
-                AiModelConfig.SIGNED_IN_STARTER_MONTHLY_ALLOWANCE
-            } else {
-                AiModelConfig.GUEST_MONTHLY_ALLOWANCE
-            }
-            val byok = byokKeyStore?.isByokConfigured() ?: false
-            val storedPeriod = prefs[KEY_PERIOD_ISO]
-
-            val hydrated = if (storedPeriod.isNullOrBlank() || storedPeriod != currentMonth) {
-                QuotaSnapshot(
-                    dateIso = currentMonth,
-                    isSignedIn = user != null,
-                    userEmail = user?.email,
-                    userDisplayName = user?.displayName,
-                    userId = user?.uid,
-                    baseMonthlyAllowance = baseAllowance,
-                    ecoLiteMode = prefs[KEY_ECO_LITE] ?: false,
-                    byokActive = byok
-                )
-            } else {
-                QuotaSnapshot(
-                    dateIso = currentMonth,
-                    isSignedIn = user != null,
-                    userEmail = user?.email,
-                    userDisplayName = user?.displayName,
-                    userId = user?.uid,
-                    baseMonthlyAllowance = baseAllowance,
-                    chatUsed = prefs[KEY_CHAT_USED] ?: 0,
-                    audioUsed = prefs[KEY_AUDIO_USED] ?: 0,
-                    visionUsed = prefs[KEY_VISION_USED] ?: 0,
-                    studioUsed = prefs[KEY_STUDIO_USED] ?: 0,
-                    bonusGraceCredits = prefs[KEY_BONUS_GRACE] ?: 0,
-                    graceClaimed = prefs[KEY_GRACE_CLAIMED] ?: false,
-                    ecoLiteMode = prefs[KEY_ECO_LITE] ?: false,
-                    fallbackCascadeCount = prefs[KEY_CASCADE_COUNT] ?: 0,
-                    dedupCacheHits = prefs[KEY_DEDUP_HITS] ?: 0,
-                    localFallbackRuns = prefs[KEY_LOCAL_FALLBACKS] ?: 0,
-                    byokActive = byok
-                )
-            }
-
-            _snapshot.value = hydrated
-            mirrorToDataStoreLocked(hydrated)
+        val currentMonth = currentMonthIso()
+        val user = auth?.currentUser
+        val baseAllowance = if (user != null) {
+            AiModelConfig.SIGNED_IN_STARTER_MONTHLY_ALLOWANCE
+        } else {
+            AiModelConfig.GUEST_MONTHLY_ALLOWANCE
         }
+        val byok = byokKeyStore?.isByokConfigured() ?: false
+        val storedPeriod = prefs[KEY_PERIOD_ISO]
+
+        val hydratedSnapshot = if (storedPeriod.isNullOrBlank() || storedPeriod != currentMonth) {
+            QuotaSnapshot(
+                dateIso = currentMonth,
+                isSignedIn = user != null,
+                userEmail = user?.email,
+                userDisplayName = user?.displayName,
+                userId = user?.uid,
+                baseMonthlyAllowance = baseAllowance,
+                ecoLiteMode = prefs[KEY_ECO_LITE] ?: false,
+                byokActive = byok
+            )
+        } else {
+            QuotaSnapshot(
+                dateIso = currentMonth,
+                isSignedIn = user != null,
+                userEmail = user?.email,
+                userDisplayName = user?.displayName,
+                userId = user?.uid,
+                baseMonthlyAllowance = baseAllowance,
+                chatUsed = prefs[KEY_CHAT_USED] ?: 0,
+                audioUsed = prefs[KEY_AUDIO_USED] ?: 0,
+                visionUsed = prefs[KEY_VISION_USED] ?: 0,
+                studioUsed = prefs[KEY_STUDIO_USED] ?: 0,
+                bonusGraceCredits = prefs[KEY_BONUS_GRACE] ?: 0,
+                graceClaimed = prefs[KEY_GRACE_CLAIMED] ?: false,
+                ecoLiteMode = prefs[KEY_ECO_LITE] ?: false,
+                fallbackCascadeCount = prefs[KEY_CASCADE_COUNT] ?: 0,
+                dedupCacheHits = prefs[KEY_DEDUP_HITS] ?: 0,
+                localFallbackRuns = prefs[KEY_LOCAL_FALLBACKS] ?: 0,
+                byokActive = byok
+            )
+        }
+
+        _snapshot.value = hydratedSnapshot
+        hydrated = true
+        mirrorToDataStoreLocked(hydratedSnapshot)
     }
 
     fun refreshByokFlag() {
-        _snapshot.value = _snapshot.value.copy(
-            byokActive = byokKeyStore?.isByokConfigured() ?: false
-        )
+        val byok = byokKeyStore?.isByokConfigured() ?: false
+        _snapshot.update { it.copy(byokActive = byok) }
     }
 
     /**
@@ -353,33 +356,38 @@ object UsageQuotaManager {
         val byok = byokKeyStore?.isByokConfigured() ?: false
 
         if (uid.isNullOrBlank()) {
-            detachCloudListener()
-            _snapshot.value = _snapshot.value.copy(
-                isSignedIn = false,
-                userEmail = null,
-                userDisplayName = null,
-                userId = null,
-                baseMonthlyAllowance = AiModelConfig.GUEST_MONTHLY_ALLOWANCE,
-                byokActive = byok,
-                cloudSynced = false
-            )
+            detachListenerOnly()
+            _snapshot.update {
+                it.copy(
+                    isSignedIn = false,
+                    userEmail = null,
+                    userDisplayName = null,
+                    userId = null,
+                    baseMonthlyAllowance = AiModelConfig.GUEST_MONTHLY_ALLOWANCE,
+                    byokActive = byok,
+                    cloudSynced = false
+                )
+            }
             return
         }
 
-        _snapshot.value = _snapshot.value.copy(
-            isSignedIn = true,
-            userEmail = user.email,
-            userDisplayName = user.displayName,
-            userId = uid,
-            baseMonthlyAllowance = AiModelConfig.SIGNED_IN_STARTER_MONTHLY_ALLOWANCE,
-            byokActive = byok
-        )
+        _snapshot.update {
+            it.copy(
+                isSignedIn = true,
+                userEmail = user.email,
+                userDisplayName = user.displayName,
+                userId = uid,
+                baseMonthlyAllowance = AiModelConfig.SIGNED_IN_STARTER_MONTHLY_ALLOWANCE,
+                byokActive = byok
+            )
+        }
 
         if (activeListeningUid == uid && listenerRegistration != null) {
             return
         }
 
-        detachCloudListener()
+        // Remove only the previous listener registration without wiping the newly signed-in snapshot state.
+        detachListenerOnly()
         val db = firestoreDb ?: return
         val docRef = db.collection("users").document(uid)
             .collection("usageQuota").document(PERIOD_DOC_ID)
@@ -394,6 +402,7 @@ object UsageQuotaManager {
 
             scope.launch {
                 mutex.withLock {
+                    ensureHydratedLocked()
                     if (docSnap == null || !docSnap.exists()) {
                         initializeRemoteDocumentLocked(uid, docRef.path)
                     } else {
@@ -404,18 +413,24 @@ object UsageQuotaManager {
         }
     }
 
-    fun detachCloudListener() {
+    private fun detachListenerOnly() {
         listenerRegistration?.remove()
         listenerRegistration = null
         activeListeningUid = null
-        _snapshot.value = _snapshot.value.copy(
-            isSignedIn = false,
-            userEmail = null,
-            userDisplayName = null,
-            userId = null,
-            baseMonthlyAllowance = AiModelConfig.GUEST_MONTHLY_ALLOWANCE,
-            cloudSynced = false
-        )
+    }
+
+    fun detachCloudListener() {
+        detachListenerOnly()
+        _snapshot.update {
+            it.copy(
+                isSignedIn = false,
+                userEmail = null,
+                userDisplayName = null,
+                userId = null,
+                baseMonthlyAllowance = AiModelConfig.GUEST_MONTHLY_ALLOWANCE,
+                cloudSynced = false
+            )
+        }
     }
 
     /**
@@ -427,6 +442,7 @@ object UsageQuotaManager {
         feature: AiFeatureType,
         forceEconomyLite: Boolean = false
     ): QuotaReservation = mutex.withLock {
+        ensureHydratedLocked()
         ensureMonthlyRolloverLocked()
         val current = _snapshot.value.copy(
             byokActive = byokKeyStore?.isByokConfigured() ?: false
@@ -477,6 +493,7 @@ object UsageQuotaManager {
      * Refunds a previously reserved credit when a cloud AI call times out, throws, or yields empty output.
      */
     suspend fun refundInteraction(feature: AiFeatureType) = mutex.withLock {
+        ensureHydratedLocked()
         ensureMonthlyRolloverLocked()
         val current = _snapshot.value
         val updated = when (feature) {
@@ -491,6 +508,7 @@ object UsageQuotaManager {
     }
 
     suspend fun recordFallbackCascade() = mutex.withLock {
+        ensureHydratedLocked()
         ensureMonthlyRolloverLocked()
         val updated = _snapshot.value.copy(
             fallbackCascadeCount = _snapshot.value.fallbackCascadeCount + 1
@@ -501,6 +519,7 @@ object UsageQuotaManager {
     }
 
     suspend fun recordDedupCacheHit() = mutex.withLock {
+        ensureHydratedLocked()
         ensureMonthlyRolloverLocked()
         val updated = _snapshot.value.copy(
             dedupCacheHits = _snapshot.value.dedupCacheHits + 1
@@ -510,6 +529,7 @@ object UsageQuotaManager {
     }
 
     suspend fun recordLocalFallbackRun() = mutex.withLock {
+        ensureHydratedLocked()
         ensureMonthlyRolloverLocked()
         val updated = _snapshot.value.copy(
             localFallbackRuns = _snapshot.value.localFallbackRuns + 1
@@ -519,6 +539,7 @@ object UsageQuotaManager {
     }
 
     suspend fun toggleEcoLiteMode(enabled: Boolean) = mutex.withLock {
+        ensureHydratedLocked()
         ensureMonthlyRolloverLocked()
         val updated = _snapshot.value.copy(ecoLiteMode = enabled)
         _snapshot.value = updated
@@ -546,6 +567,7 @@ object UsageQuotaManager {
     }
 
     suspend fun claimMonthlyGraceCredits(): Result<Int> = mutex.withLock {
+        ensureHydratedLocked()
         ensureMonthlyRolloverLocked()
         val current = _snapshot.value
         if (current.graceClaimed) {
@@ -594,6 +616,7 @@ object UsageQuotaManager {
         targetMonthIso: String = currentMonthIso(),
         forceReset: Boolean = false
     ): Boolean = mutex.withLock {
+        ensureHydratedLocked()
         ensureMonthlyRolloverLocked(targetMonthIso = targetMonthIso, forceReset = forceReset)
     }
 
@@ -616,6 +639,7 @@ object UsageQuotaManager {
         nowMillis: Long = System.currentTimeMillis(),
         forceReset: Boolean = false
     ): kotlin.Result<Boolean> = mutex.withLock {
+        ensureHydratedLocked()
         val ctx = appContext
         val prefs = try {
             ctx?.quotaMirrorDataStore?.data

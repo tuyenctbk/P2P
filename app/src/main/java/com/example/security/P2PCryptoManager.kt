@@ -1,7 +1,6 @@
 package com.example.security
 
 import android.content.Context
-import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -18,6 +17,7 @@ import java.security.SecureRandom
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
@@ -68,13 +68,13 @@ class P2PCryptoManager(context: Context) {
         return digest.take(16)
             .chunked(2)
             .joinToString(":") { bytes ->
-                bytes.joinToString("") { "%02X".format(it) }
+                bytes.joinToString("") { "%02X".format(Locale.US, it) }
             }
     }
 
     fun computeKeyFingerprintShort(publicKeyBase64: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(publicKeyBase64.toByteArray(Charsets.UTF_8))
-        return digest.take(4).joinToString("") { "%02X".format(it) }
+        return digest.take(4).joinToString("") { "%02X".format(Locale.US, it) }
     }
 
     fun deriveSessionKey(peerPublicKeyBase64: String): SecretKey? {
@@ -283,7 +283,6 @@ class P2PCryptoManager(context: Context) {
     }
 
     private fun wrapPrivateKeyWithKeystore(privBytes: ByteArray): Pair<String, String>? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
         return try {
             val masterKey = getOrCreateKeystoreWrappingKey() ?: return null
             val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)

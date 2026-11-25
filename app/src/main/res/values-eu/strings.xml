@@ -79,7 +79,7 @@
     <string name="manage_blocked_connections">Kudeatu blokeatutakoak (%1$d)</string>
     <string name="unblock">Desblokeatu</string>
     <string name="peer_ip">Gailuaren IPa: %1$s</string>
-    <string name="call_quality">HD 60FPS • 0%% Pakete galera</string>
+    <string name="call_quality" formatted="false">HD 60FPS • 0% Pakete galera</string>
     <string name="e2e_secured">E2E P2P BABESTUTA</string>
     <string name="you_camera">Zu (Kamera)</string>
     <string name="mute">Mututu</string>
@@ -110,7 +110,7 @@
     <string name="gemini_thinking">Thinking…</string>
     <string name="gemini_use_in_chat">Use in Chat</string>
     <string name="ai_credits_label">AI Credits</string>
-    <string name="ai_byok_badge">BYOK · 100%%</string>
+    <string name="ai_byok_badge" formatted="false">BYOK · 100%</string>
     <string name="ai_switch_eco_lite">Switch to Eco Lite</string>
     <string name="ai_stretch_quota_desc">Stretch remaining quota with faster Eco Lite AI</string>
     <string name="ai_claim_grace_credits">Claim +3 Free Grace Credits This Month</string>

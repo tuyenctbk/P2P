@@ -63,6 +63,12 @@ android {
     checkReleaseBuilds = false
     abortOnError = false
   }
+  bundle {
+    language {
+      // Keep all 73+ localized string resources in the AAB so the in-app language picker works
+      enableSplit = false
+    }
+  }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11

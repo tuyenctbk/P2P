@@ -10,14 +10,21 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.UserPreferencesRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * Opt-in "Always-On Mesh" Foreground Service (Play Policy compliant `dataSync` type).
@@ -25,6 +32,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * while the user switches apps, with a transparent ongoing status notification and Stop action.
  */
 class P2PMeshForegroundService : Service() {
+
+    private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -37,7 +46,14 @@ class P2PMeshForegroundService : Service() {
         if (intent?.action == ACTION_STOP) {
             _isRunning.value = false
             stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            serviceScope.launch {
+                try {
+                    UserPreferencesRepository(applicationContext).setAlwaysOnMeshEnabled(false)
+                } catch (_: Exception) {
+                } finally {
+                    stopSelf()
+                }
+            }
             return START_NOT_STICKY
         }
 
@@ -50,13 +66,21 @@ class P2PMeshForegroundService : Service() {
         } else {
             0
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
-        _isRunning.value = true
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            _isRunning.value = true
+        } catch (e: Exception) {
+            Log.w("P2PMeshService", "Unable to start foreground mesh service: ${e.message}", e)
+            _isRunning.value = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
         _isRunning.value = false
+        serviceScope.cancel()
         super.onDestroy()
     }
 

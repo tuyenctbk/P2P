@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +64,8 @@ class NetworkConnectivityMonitor(private val context: Context) {
     @Volatile
     private var previousNetworkId: String = ""
     private val isFirstCallback = AtomicBoolean(true)
+    private val isRegistered = AtomicBoolean(false)
+    private val stateLock = Any()
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -84,21 +87,28 @@ class NetworkConnectivityMonitor(private val context: Context) {
     }
 
     fun register() {
+        if (!isRegistered.compareAndSet(false, true)) return
         try {
             val builder = NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
             connectivityManager.registerNetworkCallback(builder.build(), networkCallback)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             try {
                 connectivityManager.registerDefaultNetworkCallback(networkCallback)
-            } catch (ignored: Exception) {}
+            } catch (_: Exception) {
+                isRegistered.set(false)
+            }
         }
     }
 
     fun unregister() {
-        try {
-            connectivityManager.unregisterNetworkCallback(networkCallback)
-        } catch (ignored: Exception) {}
+        if (isRegistered.compareAndSet(true, false)) {
+            try {
+                connectivityManager.unregisterNetworkCallback(networkCallback)
+            } catch (_: Exception) {}
+        }
         scope.cancel()
     }
 
@@ -111,31 +121,35 @@ class NetworkConnectivityMonitor(private val context: Context) {
         _networkStatus.value = currentStatus
 
         val currentNetworkId = getNetworkIdentifier()
-        val wasFirst = isFirstCallback.getAndSet(false)
-        if (!wasFirst && previousNetworkId != currentNetworkId && currentStatus.isConnected) {
-            val prev = previousNetworkId.ifEmpty { "Previous Network" }
-            val curr = if (currentStatus.networkName.isNotBlank() && currentStatus.networkName != "Unknown") {
-                currentStatus.networkName
-            } else {
-                "Wi-Fi (${currentStatus.localIp})"
+        var eventToEmit: NetworkChangeEvent? = null
+        synchronized(stateLock) {
+            val wasFirst = isFirstCallback.getAndSet(false)
+            if (!wasFirst && previousNetworkId != currentNetworkId && currentStatus.isConnected) {
+                val prev = previousNetworkId.ifEmpty { "Previous Network" }
+                val curr = if (currentStatus.networkName.isNotBlank() && currentStatus.networkName != "Unknown") {
+                    currentStatus.networkName
+                } else {
+                    "Wi-Fi (${currentStatus.localIp})"
+                }
+
+                eventToEmit = NetworkChangeEvent(
+                    previousNetwork = prev,
+                    currentNetwork = curr,
+                    currentIp = currentStatus.localIp,
+                    isWifi = currentStatus.isWifi
+                )
+
+                _lastNetworkMessage.value = "Switched to $curr. P2P discovery requires peers on the same local subnet (${currentStatus.subnetPrefix}.*)."
+                _wifiSwitchBannerVisible.value = true
             }
+            previousNetworkId = currentNetworkId
+        }
 
-            val event = NetworkChangeEvent(
-                previousNetwork = prev,
-                currentNetwork = curr,
-                currentIp = currentStatus.localIp,
-                isWifi = currentStatus.isWifi
-            )
-
-            _lastNetworkMessage.value = "Switched to $curr. P2P discovery requires peers on the same local subnet (${currentStatus.subnetPrefix}.*)."
-            _wifiSwitchBannerVisible.value = true
-
+        eventToEmit?.let { event ->
             scope.launch {
                 _networkChangeEvents.emit(event)
             }
         }
-
-        previousNetworkId = currentNetworkId
     }
 
     private fun getNetworkIdentifier(): String {
@@ -147,12 +161,14 @@ class NetworkConnectivityMonitor(private val context: Context) {
     fun getCurrentNetworkStatus(): NetworkStatus {
         val activeNetwork = connectivityManager.activeNetwork
         val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
-        val isConnected = capabilities != null && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         val isWifi = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         val isCellular = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        val isConnected = capabilities != null && (
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) || isWifi
+        )
 
         val ip = getActiveLocalIp()
-        val wifiSsid = getWifiSsid()
+        val wifiSsid = getWifiSsid(capabilities)
         val networkName = when {
             isWifi -> if (wifiSsid.isNotBlank() && wifiSsid != "<unknown ssid>") "Wi-Fi: $wifiSsid" else "Local Wi-Fi"
             isCellular -> "Cellular Network"
@@ -176,13 +192,22 @@ class NetworkConnectivityMonitor(private val context: Context) {
         )
     }
 
-    private fun getWifiSsid(): String {
+    @Suppress("DEPRECATION")
+    private fun getWifiSsid(capabilities: NetworkCapabilities? = null): String {
         return try {
+            val transportSsid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                (capabilities?.transportInfo as? WifiInfo)?.ssid?.replace("\"", "")
+            } else {
+                null
+            }
+            if (!transportSsid.isNullOrBlank() && transportSsid != "<unknown ssid>") {
+                return transportSsid
+            }
             val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
             val info = wifiManager?.connectionInfo
             val ssid = info?.ssid?.replace("\"", "") ?: ""
             if (ssid.isNotBlank() && ssid != "<unknown ssid>") ssid else ""
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             ""
         }
     }

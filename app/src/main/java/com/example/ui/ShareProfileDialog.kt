@@ -140,9 +140,9 @@ fun ShareProfileDialog(
 
                 OutlinedButton(
                     onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         val clip = ClipData.newPlainText("P2P Profile E2EE Link", qrData)
-                        clipboard.setPrimaryClip(clip)
+                        clipboard?.setPrimaryClip(clip)
                         Toast.makeText(context, "E2EE Profile link copied to clipboard", Toast.LENGTH_SHORT).show()
                     },
                     shape = RoundedCornerShape(12.dp),

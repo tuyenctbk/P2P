@@ -1,19 +1,20 @@
 package com.example.network
 
+import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.*
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.ParcelUuid
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.example.util.P2PExceptionHandler
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 
@@ -29,7 +30,6 @@ data class BleDiscoveredPeer(
  * plus Google Nearby Messages fallback, for when devices are not on the same local Wi-Fi network.
  */
 class BleDiscoveryManager(private val context: Context) {
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private val _isBleAdvertising = MutableStateFlow(false)
     val isBleAdvertising: StateFlow<Boolean> = _isBleAdvertising.asStateFlow()
@@ -59,22 +59,17 @@ class BleDiscoveryManager(private val context: Context) {
         private const val TAG = "BleDiscoveryManager"
     }
 
-    private fun hasBluetoothPermission(permission: String): Boolean {
-        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            androidx.core.content.ContextCompat.checkSelfPermission(
-                context,
-                permission
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-    }
-
     fun startBleAdvertising(deviceName: String, localIp: String) {
         if (_isBleAdvertising.value) return
 
+        val hasAdvertisePermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADMIN) == PackageManager.PERMISSION_GRANTED
+        }
+
         val adapter = bluetoothAdapter
-        if (adapter == null || !adapter.isEnabled || !hasBluetoothPermission(android.Manifest.permission.BLUETOOTH_ADVERTISE)) {
+        if (adapter == null || !adapter.isEnabled || !hasAdvertisePermission) {
             _fallbackStatus.value = "Wi-Fi LAN Discovery Active"
             _isBleAdvertising.value = true
             Log.d(TAG, "Bluetooth hardware or permission unavailable; relying on local Wi-Fi UDP discovery")
@@ -103,7 +98,7 @@ class BleDiscoveryManager(private val context: Context) {
                 .addServiceData(ParcelUuid(P2P_SERVICE_UUID), payload)
                 .build()
 
-            advertiseCallback = object : AdvertiseCallback() {
+            val callback = object : AdvertiseCallback() {
                 override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
                     _isBleAdvertising.value = true
                     _fallbackStatus.value = "BLE Advertising Active ($localIp)"
@@ -116,8 +111,9 @@ class BleDiscoveryManager(private val context: Context) {
                     Log.w(TAG, "BLE advertising hardware start failed code=$errorCode, falling back to LAN")
                 }
             }
+            advertiseCallback = callback
 
-            bluetoothLeAdvertiser?.startAdvertising(settings, data, advertiseCallback)
+            bluetoothLeAdvertiser?.startAdvertising(settings, data, callback)
         } catch (e: SecurityException) {
             Log.w(TAG, "Missing BLE advertise permission", e)
             _fallbackStatus.value = "Wi-Fi LAN Discovery Active"
@@ -131,8 +127,14 @@ class BleDiscoveryManager(private val context: Context) {
     fun startBleScanning(onPeerDiscovered: (ip: String, name: String) -> Unit) {
         if (_isBleScanning.value) return
 
+        val hasScanPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADMIN) == PackageManager.PERMISSION_GRANTED
+        }
+
         val adapter = bluetoothAdapter
-        if (adapter == null || !adapter.isEnabled || !hasBluetoothPermission(android.Manifest.permission.BLUETOOTH_SCAN)) {
+        if (adapter == null || !adapter.isEnabled || !hasScanPermission) {
             _isBleScanning.value = true
             _fallbackStatus.value = "Wi-Fi LAN Scanning Active"
             Log.d(TAG, "BLE hardware or permission unavailable; using Wi-Fi UDP discovery")
@@ -155,7 +157,7 @@ class BleDiscoveryManager(private val context: Context) {
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                 .build()
 
-            scanCallback = object : ScanCallback() {
+            val callback = object : ScanCallback() {
                 override fun onScanResult(callbackType: Int, result: ScanResult?) {
                     result?.let { parseScanResult(it, onPeerDiscovered) }
                 }
@@ -170,8 +172,9 @@ class BleDiscoveryManager(private val context: Context) {
                     Log.w(TAG, "BLE scan failed error=$errorCode, using LAN fallback")
                 }
             }
+            scanCallback = callback
 
-            bluetoothLeScanner?.startScan(listOf(filter), settings, scanCallback)
+            bluetoothLeScanner?.startScan(listOf(filter), settings, callback)
             _isBleScanning.value = true
             _fallbackStatus.value = "BLE & LAN Scanning Active"
             Log.d(TAG, "BLE scanning started successfully")
@@ -197,9 +200,7 @@ class BleDiscoveryManager(private val context: Context) {
                 val ip = parts[1]
                 val peer = BleDiscoveredPeer(deviceName = name, ipAddress = ip, rssi = result.rssi)
 
-                val updatedMap = _blePeers.value.toMutableMap()
-                updatedMap[ip] = peer
-                _blePeers.value = updatedMap
+                _blePeers.update { it + (ip to peer) }
 
                 onPeerDiscovered(ip, name)
                 Log.d(TAG, "Discovered BLE peer: $name @ $ip (RSSI ${result.rssi})")
@@ -211,17 +212,39 @@ class BleDiscoveryManager(private val context: Context) {
 
     fun stopBleDiscovery() {
         try {
-            if (_isBleAdvertising.value && advertiseCallback != null) {
-                bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback)
-                _isBleAdvertising.value = false
+            val advCallback = advertiseCallback
+            if (advCallback != null) {
+                val canStopAdvertise = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADMIN) == PackageManager.PERMISSION_GRANTED
+                }
+                if (canStopAdvertise) {
+                    bluetoothLeAdvertiser?.stopAdvertising(advCallback)
+                }
+                advertiseCallback = null
             }
-            if (_isBleScanning.value && scanCallback != null) {
-                bluetoothLeScanner?.stopScan(scanCallback)
-                _isBleScanning.value = false
+
+            val sCallback = scanCallback
+            if (sCallback != null) {
+                val canStopScan = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADMIN) == PackageManager.PERMISSION_GRANTED
+                }
+                if (canStopScan) {
+                    bluetoothLeScanner?.stopScan(sCallback)
+                }
+                scanCallback = null
             }
-            _fallbackStatus.value = "BLE Discovery Idle"
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Missing permission while stopping BLE discovery", e)
         } catch (e: Exception) {
             Log.e(TAG, "Error stopping BLE discovery", e)
+        } finally {
+            _isBleAdvertising.value = false
+            _isBleScanning.value = false
+            _fallbackStatus.value = "BLE Discovery Idle"
         }
     }
 }

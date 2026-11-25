@@ -3,6 +3,7 @@ package com.example.util
 import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,12 +39,12 @@ class AudioNotifier(private val context: Context) {
 
     fun setSoundEnabled(enabled: Boolean) {
         _isSoundEnabled.value = enabled
-        prefs.edit().putBoolean("sound_enabled", enabled).apply()
+        prefs.edit { putBoolean("sound_enabled", enabled) }
     }
 
     fun setHapticEnabled(enabled: Boolean) {
         _isHapticEnabled.value = enabled
-        prefs.edit().putBoolean("haptic_enabled", enabled).apply()
+        prefs.edit { putBoolean("haptic_enabled", enabled) }
     }
 
     fun triggerHapticFeedback() {
