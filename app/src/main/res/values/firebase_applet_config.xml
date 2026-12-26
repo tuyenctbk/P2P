@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <resources>
-    <string name="firestore_database_id" translatable="false">ai-studio-android-p2p-ff633368-33ee-499c-afc0-1acbd14356b8</string>
+    <string name="firestore_database_id" translatable="false"></string>
     <string name="recaptcha_site_key" translatable="false">6LcR2jEuAAAAAN9_7BNKa5uUyw5JUzSOPhRA6ryR</string>
 </resources>
