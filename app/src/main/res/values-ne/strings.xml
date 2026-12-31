@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">पुनः सुरु गर्नुहोस्</string>
     <string name="in_app_update_btn_dismiss">बन्द गर्नुहोस्</string>
     <string name="in_app_update_installing">अपडेट स्थापना हुँदैछ…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">यो एपलाई मूल्याङ्कन गर्नुहोस्</string>
+    <string name="in_app_rate_desc">Google Play मा समीक्षा लेख्नुहोस्</string>
+    <string name="in_app_share_title">साथीसँग साझा गर्नुहोस्</string>
+    <string name="in_app_share_desc">साथी र परिवारलाई यो एप सिफारिस गर्नुहोस्</string>
+    <string name="in_app_share_chooser_title">एप साझा गर्नुहोस्</string>
+    <string name="in_app_share_message">%1$s हेर्नुहोस्! Google Play मा डाउनलोड गर्नुहोस्: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\n%2$s मार्फत साझा गरियो: %3$s</string>
+    <string name="in_app_share_banner_title">साथीसँग साझा गर्नुहोस्</string>
+    <string name="in_app_share_banner_desc">अरूलाई Google Play मा यो एप फेला पार्न मद्दत गर्नुहोस्।</string>
+    <string name="in_app_share_banner_btn_share">साझा गर्नुहोस्</string>
+    <string name="in_app_share_banner_btn_not_now">अहिले होइन</string>
 </resources>

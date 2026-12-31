@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Кайра иштетүү</string>
     <string name="in_app_update_btn_dismiss">Жабуу</string>
     <string name="in_app_update_installing">Жаңыртуу орнотулууда…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Бул колдонмону баалаңыз</string>
+    <string name="in_app_rate_desc">Google Play\'де пикир калтырыңыз</string>
+    <string name="in_app_share_title">Досуңуз менен бөлүшүңүз</string>
+    <string name="in_app_share_desc">Бул колдонмону досторуңузга жана үй-бүлөңүзгө сунуштаңыз</string>
+    <string name="in_app_share_chooser_title">Колдонмону бөлүшүү</string>
+    <string name="in_app_share_message">%1$s колдонмосун көрүңүз! Google Play\'ден жүктөп алыңыз: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\n%2$s аркылуу бөлүшүлдү: %3$s</string>
+    <string name="in_app_share_banner_title">Досуңуз менен бөлүшүңүз</string>
+    <string name="in_app_share_banner_desc">Башкаларга бул колдонмону Google Play\'ден табууга жардам бериңиз.</string>
+    <string name="in_app_share_banner_btn_share">Бөлүшүү</string>
+    <string name="in_app_share_banner_btn_not_now">Азыр эмес</string>
 </resources>

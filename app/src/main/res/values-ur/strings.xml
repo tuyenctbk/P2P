@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">دوبارہ شروع کریں</string>
     <string name="in_app_update_btn_dismiss">بند کریں</string>
     <string name="in_app_update_installing">اپ ڈیٹ انسٹال ہو رہی ہے…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">اس ایپ کی درجہ بندی کریں</string>
+    <string name="in_app_rate_desc">Google Play پر جائزہ لکھیں</string>
+    <string name="in_app_share_title">دوست کے ساتھ شیئر کریں</string>
+    <string name="in_app_share_desc">دوستوں اور خاندان کو یہ ایپ تجویز کریں</string>
+    <string name="in_app_share_chooser_title">ایپ شیئر کریں</string>
+    <string name="in_app_share_message">%1$s دیکھیں! Google Play سے ڈاؤن لوڈ کریں: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\n%2$s کے ذریعے شیئر کیا گیا: %3$s</string>
+    <string name="in_app_share_banner_title">دوست کے ساتھ شیئر کریں</string>
+    <string name="in_app_share_banner_desc">دوسروں کو Google Play پر یہ ایپ دریافت کرنے میں مدد کریں۔</string>
+    <string name="in_app_share_banner_btn_share">شیئر کریں</string>
+    <string name="in_app_share_banner_btn_not_now">ابھی نہیں</string>
 </resources>

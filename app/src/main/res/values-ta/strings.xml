@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">மறுதொடக்கம்</string>
     <string name="in_app_update_btn_dismiss">நிராகரி</string>
     <string name="in_app_update_installing">புதுப்பிப்பு நிறுவப்படுகிறது…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">இந்த செயலியை மதிப்பிடவும்</string>
+    <string name="in_app_rate_desc">Google Play-இல் மதிப்பாய்வு எழுதவும்</string>
+    <string name="in_app_share_title">நண்பருடன் பகிரவும்</string>
+    <string name="in_app_share_desc">நண்பர்கள் மற்றும் குடும்பத்தினருக்கு இந்த செயலியை பரிந்துரைக்கவும்</string>
+    <string name="in_app_share_chooser_title">செயலியைப் பகிரவும்</string>
+    <string name="in_app_share_message">%1$s-ஐ பாருங்கள்! Google Play-இல் பதிவிறக்கவும்: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\n%2$s வழியாகப் பகிரப்பட்டது: %3$s</string>
+    <string name="in_app_share_banner_title">நண்பருடன் பகிரவும்</string>
+    <string name="in_app_share_banner_desc">மற்றவர்கள் Google Play-இல் இந்த செயலியைக் கண்டறிய உதவுங்கள்.</string>
+    <string name="in_app_share_banner_btn_share">பகிர்</string>
+    <string name="in_app_share_banner_btn_not_now">இப்போது இல்லை</string>
 </resources>

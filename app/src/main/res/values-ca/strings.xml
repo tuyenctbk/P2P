@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Reinicia</string>
     <string name="in_app_update_btn_dismiss">Descarta</string>
     <string name="in_app_update_installing">Instal·lant l\'actualització…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Valora aquesta aplicació</string>
+    <string name="in_app_rate_desc">Deixa una ressenya a Google Play</string>
+    <string name="in_app_share_title">Comparteix amb un amic</string>
+    <string name="in_app_share_desc">Recomana aquesta aplicació a amics i familiars</string>
+    <string name="in_app_share_chooser_title">Comparteix l\'aplicació via</string>
+    <string name="in_app_share_message">Descobreix %1$s! Descarrega-la a Google Play: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nCompartit via %2$s: %3$s</string>
+    <string name="in_app_share_banner_title">Comparteix amb un amic</string>
+    <string name="in_app_share_banner_desc">Ajuda altres persones a descobrir aquesta aplicació a Google Play.</string>
+    <string name="in_app_share_banner_btn_share">Comparteix</string>
+    <string name="in_app_share_banner_btn_not_now">Ara no</string>
 </resources>

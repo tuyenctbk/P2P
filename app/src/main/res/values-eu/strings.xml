@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Berrabiarazi</string>
     <string name="in_app_update_btn_dismiss">Baztertu</string>
     <string name="in_app_update_installing">Eguneraketa instalatzen…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Baloratu aplikazio hau</string>
+    <string name="in_app_rate_desc">Utzi iritzia Google Play-n</string>
+    <string name="in_app_share_title">Partekatu lagun batekin</string>
+    <string name="in_app_share_desc">Gomendatu aplikazio hau lagunei eta senideei</string>
+    <string name="in_app_share_chooser_title">Partekatu aplikazioa honekin</string>
+    <string name="in_app_share_message">Ikusi %1$s! Deskargatu Google Play-n: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\n%2$s bidez partekatua: %3$s</string>
+    <string name="in_app_share_banner_title">Partekatu lagun batekin</string>
+    <string name="in_app_share_banner_desc">Lagundu besteei aplikazio hau Google Play-n aurkitzen.</string>
+    <string name="in_app_share_banner_btn_share">Partekatu</string>
+    <string name="in_app_share_banner_btn_not_now">Orain ez</string>
 </resources>

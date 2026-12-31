@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Újraindítás</string>
     <string name="in_app_update_btn_dismiss">Bezárás</string>
     <string name="in_app_update_installing">Frissítés telepítése…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Alkalmazás értékelése</string>
+    <string name="in_app_rate_desc">Írjon véleményt a Google Play Áruházban</string>
+    <string name="in_app_share_title">Megosztás egy baráttal</string>
+    <string name="in_app_share_desc">Ajánlja az alkalmazást barátainak és családjának</string>
+    <string name="in_app_share_chooser_title">Alkalmazás megosztása ezzel</string>
+    <string name="in_app_share_message">Próbáld ki a(z) %1$s alkalmazást! Töltsd le a Google Play Áruházból: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nMegosztva innen: %2$s (%3$s)</string>
+    <string name="in_app_share_banner_title">Megosztás egy baráttal</string>
+    <string name="in_app_share_banner_desc">Segíts másoknak felfedezni ezt az alkalmazást a Google Play Áruházban.</string>
+    <string name="in_app_share_banner_btn_share">Megosztás</string>
+    <string name="in_app_share_banner_btn_not_now">Most nem</string>
 </resources>

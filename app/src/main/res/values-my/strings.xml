@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">ပြန်လည်စတင်မည်</string>
     <string name="in_app_update_btn_dismiss">ပိတ်မည်</string>
     <string name="in_app_update_installing">အပ်ဒိတ် ထည့်သွင်းနေသည်…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">ဤအက်ပ်ကို အဆင့်သတ်မှတ်ပါ</string>
+    <string name="in_app_rate_desc">Google Play တွင် သုံးသပ်ချက်ရေးပါ</string>
+    <string name="in_app_share_title">သူငယ်ချင်းနှင့် မျှဝေပါ</string>
+    <string name="in_app_share_desc">သူငယ်ချင်းများနှင့် မိသားစုကို ဤအက်ပ်အား ညွှန်းဆိုပါ</string>
+    <string name="in_app_share_chooser_title">အက်ပ်မျှဝေမည်</string>
+    <string name="in_app_share_message">%1$s ကို စမ်းကြည့်ပါ။ Google Play တွင် ဒေါင်းလုဒ်လုပ်ပါ- %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\n%2$s မှတဆင့် မျှဝေသည်- %3$s</string>
+    <string name="in_app_share_banner_title">သူငယ်ချင်းနှင့် မျှဝေပါ</string>
+    <string name="in_app_share_banner_desc">အခြားသူများ Google Play တွင် ဤအက်ပ်ကို ရှာတွေ့နိုင်ရန် ကူညီပါ။</string>
+    <string name="in_app_share_banner_btn_share">မျှဝေမည်</string>
+    <string name="in_app_share_banner_btn_not_now">ယခုမဟုတ်သေးပါ</string>
 </resources>

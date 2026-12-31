@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Herbegin</string>
     <string name="in_app_update_btn_dismiss">Maak toe</string>
     <string name="in_app_update_installing">Installeer opdatering…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Gradeer hierdie app</string>
+    <string name="in_app_rate_desc">Laat \'n resensie op Google Play</string>
+    <string name="in_app_share_title">Deel met \'n vriend</string>
+    <string name="in_app_share_desc">Beveel hierdie app by vriende en familie aan</string>
+    <string name="in_app_share_chooser_title">Deel app via</string>
+    <string name="in_app_share_message">Kyk na %1$s! Laai dit af op Google Play: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nGedeel via %2$s: %3$s</string>
+    <string name="in_app_share_banner_title">Deel met \'n vriend</string>
+    <string name="in_app_share_banner_desc">Help ander om hierdie app op Google Play te ontdek.</string>
+    <string name="in_app_share_banner_btn_share">Deel</string>
+    <string name="in_app_share_banner_btn_not_now">Nie nou nie</string>
 </resources>

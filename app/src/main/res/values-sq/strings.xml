@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Rinis</string>
     <string name="in_app_update_btn_dismiss">Mbyll</string>
     <string name="in_app_update_installing">Duke instaluar përditësimin…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Vlerësoni këtë aplikacion</string>
+    <string name="in_app_rate_desc">Lini një vlerësim në Google Play</string>
+    <string name="in_app_share_title">Ndajeni me një mik</string>
+    <string name="in_app_share_desc">Rekomandojuni këtë aplikacion miqve dhe familjes</string>
+    <string name="in_app_share_chooser_title">Ndani aplikacionin përmes</string>
+    <string name="in_app_share_message">Shikoni %1$s! Shkarkojeni në Google Play: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nNdare përmes %2$s: %3$s</string>
+    <string name="in_app_share_banner_title">Ndajeni me një mik</string>
+    <string name="in_app_share_banner_desc">Ndihmoni të tjerët të zbulojnë këtë aplikacion në Google Play.</string>
+    <string name="in_app_share_banner_btn_share">Ndaj</string>
+    <string name="in_app_share_banner_btn_not_now">Jo tani</string>
 </resources>

@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Anzisha Upya</string>
     <string name="in_app_update_btn_dismiss">Funga</string>
     <string name="in_app_update_installing">Inasakinisha sasisho…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Kadiria programu hii</string>
+    <string name="in_app_rate_desc">Acha maoni kwenye Google Play</string>
+    <string name="in_app_share_title">Shiriki na rafiki</string>
+    <string name="in_app_share_desc">Pendekeza programu hii kwa marafiki na familia</string>
+    <string name="in_app_share_chooser_title">Shiriki programu kupitia</string>
+    <string name="in_app_share_message">Jaribu %1$s! Pakua kwenye Google Play: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nImeshirikiwa kupitia %2$s: %3$s</string>
+    <string name="in_app_share_banner_title">Shiriki na rafiki</string>
+    <string name="in_app_share_banner_desc">Saidia wengine kugundua programu hii kwenye Google Play.</string>
+    <string name="in_app_share_banner_btn_share">Shiriki</string>
+    <string name="in_app_share_banner_btn_not_now">Si sasa</string>
 </resources>

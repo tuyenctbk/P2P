@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Start på nytt</string>
     <string name="in_app_update_btn_dismiss">Lukk</string>
     <string name="in_app_update_installing">Installerer oppdatering…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Vurder denne appen</string>
+    <string name="in_app_rate_desc">Legg igjen en anmeldelse på Google Play</string>
+    <string name="in_app_share_title">Del med en venn</string>
+    <string name="in_app_share_desc">Anbefal denne appen til venner og familie</string>
+    <string name="in_app_share_chooser_title">Del app via</string>
+    <string name="in_app_share_message">Sjekk ut %1$s! Last ned på Google Play: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nDelt via %2$s: %3$s</string>
+    <string name="in_app_share_banner_title">Del med en venn</string>
+    <string name="in_app_share_banner_desc">Hjelp andre å oppdage denne appen på Google Play.</string>
+    <string name="in_app_share_banner_btn_share">Del</string>
+    <string name="in_app_share_banner_btn_not_now">Ikke nå</string>
 </resources>

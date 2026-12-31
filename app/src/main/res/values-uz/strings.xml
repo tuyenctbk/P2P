@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Qayta ishga tushirish</string>
     <string name="in_app_update_btn_dismiss">Yopish</string>
     <string name="in_app_update_installing">Yangilanish o\'rnatilmoqda…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Bu ilovani baholang</string>
+    <string name="in_app_rate_desc">Google Play\'da sharh qoldiring</string>
+    <string name="in_app_share_title">Do\'st bilan ulashish</string>
+    <string name="in_app_share_desc">Ushbu ilovani do\'stlar va oilangizga tavsiya qiling</string>
+    <string name="in_app_share_chooser_title">Ilovani ulashish</string>
+    <string name="in_app_share_message">%1$s ilovasini ko\'ring! Google Play\'dan yuklab oling: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\n%2$s orqali ulashildi: %3$s</string>
+    <string name="in_app_share_banner_title">Do\'st bilan ulashish</string>
+    <string name="in_app_share_banner_desc">Boshqalarga bu ilovani Google Play\'da topishga yordam bering.</string>
+    <string name="in_app_share_banner_btn_share">Ulashish</string>
+    <string name="in_app_share_banner_btn_not_now">Hozir emas</string>
 </resources>

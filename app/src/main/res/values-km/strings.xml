@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">ចាប់ផ្ដើមឡើងវិញ</string>
     <string name="in_app_update_btn_dismiss">បិទ</string>
     <string name="in_app_update_installing">កំពុងដំឡើងកំណែអាប់ដេត…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">វាយតម្លៃកម្មវិធីនេះ</string>
+    <string name="in_app_rate_desc">សរសេរការវាយតម្លៃនៅលើ Google Play</string>
+    <string name="in_app_share_title">ចែករំលែកជាមួយមិត្តភក្តិ</string>
+    <string name="in_app_share_desc">ណែនាំកម្មវិធីនេះទៅមិត្តភក្តិ និងគ្រួសារ</string>
+    <string name="in_app_share_chooser_title">ចែករំលែកកម្មវិធីតាមរយៈ</string>
+    <string name="in_app_share_message">សាកល្បង %1$s! ទាញយកនៅលើ Google Play៖ %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nចែករំលែកតាមរយៈ %2$s៖ %3$s</string>
+    <string name="in_app_share_banner_title">ចែករំលែកជាមួយមិត្តភក្តិ</string>
+    <string name="in_app_share_banner_desc">ជួយអ្នកដទៃឱ្យស្វែងរកកម្មវិធីនេះនៅលើ Google Play។</string>
+    <string name="in_app_share_banner_btn_share">ចែករំលែក</string>
+    <string name="in_app_share_banner_btn_not_now">មិនមែនពេលនេះទេ</string>
 </resources>

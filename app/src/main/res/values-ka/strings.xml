@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">გადატვირთვა</string>
     <string name="in_app_update_btn_dismiss">დახურვა</string>
     <string name="in_app_update_installing">მიმდინარეობს განახლების დაყენება…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">შეაფასეთ ეს აპი</string>
+    <string name="in_app_rate_desc">დატოვეთ შეფასება Google Play-ზე</string>
+    <string name="in_app_share_title">გაუზიარეთ მეგობარს</string>
+    <string name="in_app_share_desc">ურჩიეთ ეს აპი მეგობრებსა და ოჯახს</string>
+    <string name="in_app_share_chooser_title">აპის გაზიარება</string>
+    <string name="in_app_share_message">ნახეთ %1$s! ჩამოტვირთეთ Google Play-დან: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nგაზიარებულია %2$s-ის მეშვეობით: %3$s</string>
+    <string name="in_app_share_banner_title">გაუზიარეთ მეგობარს</string>
+    <string name="in_app_share_banner_desc">დაეხმარეთ სხვებს ამ აპის პოვნაში Google Play-ზე.</string>
+    <string name="in_app_share_banner_btn_share">გაზიარება</string>
+    <string name="in_app_share_banner_btn_not_now">ახლა არა</string>
 </resources>

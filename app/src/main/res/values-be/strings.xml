@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Перазапусціць</string>
     <string name="in_app_update_btn_dismiss">Закрыць</string>
     <string name="in_app_update_installing">Усталёўка абнаўлення…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Ацаніць праграму</string>
+    <string name="in_app_rate_desc">Пакіньце водгук у Google Play</string>
+    <string name="in_app_share_title">Падзяліцца з сябрам</string>
+    <string name="in_app_share_desc">Парэкамендуйце гэтую праграму сябрам і сям\'і</string>
+    <string name="in_app_share_chooser_title">Падзяліцца праграмай праз</string>
+    <string name="in_app_share_message">Паспрабуйце %1$s! Спампуйце ў Google Play: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nПадзяліліся праз %2$s: %3$s</string>
+    <string name="in_app_share_banner_title">Падзяліцца з сябрам</string>
+    <string name="in_app_share_banner_desc">Дапамажыце іншым знайсці гэтую праграму ў Google Play.</string>
+    <string name="in_app_share_banner_btn_share">Падзяліцца</string>
+    <string name="in_app_share_banner_btn_not_now">Не зараз</string>
 </resources>

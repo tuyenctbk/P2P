@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Վերագործարկել</string>
     <string name="in_app_update_btn_dismiss">Փակել</string>
     <string name="in_app_update_installing">Թարմացման տեղադրում…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Գնահատել այս հավելվածը</string>
+    <string name="in_app_rate_desc">Թողեք կարծիք Google Play-ում</string>
+    <string name="in_app_share_title">Կիսվել ընկերոջ հետ</string>
+    <string name="in_app_share_desc">Առաջարկեք այս հավելվածը ընկերներին և ընտանիքին</string>
+    <string name="in_app_share_chooser_title">Կիսվել հավելվածով</string>
+    <string name="in_app_share_message">Տեսեք %1$s-ը: Ներբեռնեք Google Play-ից՝ %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nԿիսվել է %2$s-ով՝ %3$s</string>
+    <string name="in_app_share_banner_title">Կիսվել ընկերոջ հետ</string>
+    <string name="in_app_share_banner_desc">Օգնեք ուրիշներին գտնել այս հավելվածը Google Play-ում:</string>
+    <string name="in_app_share_banner_btn_share">Կիսվել</string>
+    <string name="in_app_share_banner_btn_not_now">Ոչ հիմա</string>
 </resources>

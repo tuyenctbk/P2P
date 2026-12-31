@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Genstart</string>
     <string name="in_app_update_btn_dismiss">Afvis</string>
     <string name="in_app_update_installing">Installerer opdatering…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Bedøm denne app</string>
+    <string name="in_app_rate_desc">Skriv en anmeldelse på Google Play</string>
+    <string name="in_app_share_title">Del med en ven</string>
+    <string name="in_app_share_desc">Anbefal denne app til venner og familie</string>
+    <string name="in_app_share_chooser_title">Del app via</string>
+    <string name="in_app_share_message">Prøv %1$s! Hent den på Google Play: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nDelt via %2$s: %3$s</string>
+    <string name="in_app_share_banner_title">Del med en ven</string>
+    <string name="in_app_share_banner_desc">Hjælp andre med at opdage denne app på Google Play.</string>
+    <string name="in_app_share_banner_btn_share">Del</string>
+    <string name="in_app_share_banner_btn_not_now">Ikke nu</string>
 </resources>

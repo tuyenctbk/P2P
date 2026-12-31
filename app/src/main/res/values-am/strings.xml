@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">እንደገና አስጀምር</string>
     <string name="in_app_update_btn_dismiss">ዝጋ</string>
     <string name="in_app_update_installing">ዝማኔ በመጫን ላይ…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">ይህን መተግበሪያ ደረጃ ይስጡ</string>
+    <string name="in_app_rate_desc">በGoogle Play ላይ ግምገማ ይተዉ</string>
+    <string name="in_app_share_title">ለጓደኛ ያጋሩ</string>
+    <string name="in_app_share_desc">ይህን መተግበሪያ ለጓደኞች እና ለቤተሰብ ይምከሩ</string>
+    <string name="in_app_share_chooser_title">መተግበሪያውን በዚህ ያጋሩ</string>
+    <string name="in_app_share_message">%1$sን ይመልከቱ! በGoogle Play ላይ ያውርዱት፦ %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nበ%2$s የተጋራ፦ %3$s</string>
+    <string name="in_app_share_banner_title">ለጓደኛ ያጋሩ</string>
+    <string name="in_app_share_banner_desc">ሌሎች ይህን መተግበሪያ በGoogle Play ላይ እንዲያገኙት ያግዙ።</string>
+    <string name="in_app_share_banner_btn_share">አጋራ</string>
+    <string name="in_app_share_banner_btn_not_now">አሁን አይደለም</string>
 </resources>

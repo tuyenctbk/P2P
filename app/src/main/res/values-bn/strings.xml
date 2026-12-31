@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">পুনরায় চালু করুন</string>
     <string name="in_app_update_btn_dismiss">বাতিল করুন</string>
     <string name="in_app_update_installing">আপডেট ইনস্টল হচ্ছে…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">অ্যাপটি রেট করুন</string>
+    <string name="in_app_rate_desc">Google Play-তে একটি রিভিউ লিখুন</string>
+    <string name="in_app_share_title">বন্ধুর সাথে শেয়ার করুন</string>
+    <string name="in_app_share_desc">বন্ধু ও পরিবারের কাছে এই অ্যাপটি সুপারিশ করুন</string>
+    <string name="in_app_share_chooser_title">এর মাধ্যমে অ্যাপ শেয়ার করুন</string>
+    <string name="in_app_share_message">%1$s দেখুন! Google Play থেকে ডাউনলোড করুন: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\n%2$s এর মাধ্যমে শেয়ার করা হয়েছে: %3$s</string>
+    <string name="in_app_share_banner_title">বন্ধুর সাথে শেয়ার করুন</string>
+    <string name="in_app_share_banner_desc">অন্যদের Google Play-তে এই অ্যাপটি খুঁজে পেতে সাহায্য করুন।</string>
+    <string name="in_app_share_banner_btn_share">শেয়ার করুন</string>
+    <string name="in_app_share_banner_btn_not_now">এখন নয়</string>
 </resources>

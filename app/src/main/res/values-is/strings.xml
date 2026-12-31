@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Endurræsa</string>
     <string name="in_app_update_btn_dismiss">Loka</string>
     <string name="in_app_update_installing">Set upp uppfærslu…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Gefa þessu forriti einkunn</string>
+    <string name="in_app_rate_desc">Skildu eftir umsögn á Google Play</string>
+    <string name="in_app_share_title">Deila með vini</string>
+    <string name="in_app_share_desc">Mæltu með þessu forriti við vini og fjölskyldu</string>
+    <string name="in_app_share_chooser_title">Deila forriti með</string>
+    <string name="in_app_share_message">Kíktu á %1$s! Sæktu á Google Play: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nDeilt með %2$s: %3$s</string>
+    <string name="in_app_share_banner_title">Deila með vini</string>
+    <string name="in_app_share_banner_desc">Hjálpaðu öðrum að finna þetta forrit á Google Play.</string>
+    <string name="in_app_share_banner_btn_share">Deila</string>
+    <string name="in_app_share_banner_btn_not_now">Ekki núna</string>
 </resources>

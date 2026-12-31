@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Дахин эхлүүлэх</string>
     <string name="in_app_update_btn_dismiss">Хаах</string>
     <string name="in_app_update_installing">Шинэчлэлт суулгаж байна…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Энэ аппыг үнэлэх</string>
+    <string name="in_app_rate_desc">Google Play дээр сэтгэгдэл үлдээх</string>
+    <string name="in_app_share_title">Найзтайгаа хуваалцах</string>
+    <string name="in_app_share_desc">Энэ аппыг найз нөхөд, гэр бүлдээ санал болгох</string>
+    <string name="in_app_share_chooser_title">Апп хуваалцах</string>
+    <string name="in_app_share_message">%1$s-г туршаад үзээрэй! Google Play-с татах: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\n%2$s-ээр хуваалцлаа: %3$s</string>
+    <string name="in_app_share_banner_title">Найзтайгаа хуваалцах</string>
+    <string name="in_app_share_banner_desc">Бусдад энэ аппыг Google Play дээр олоход туслаарай.</string>
+    <string name="in_app_share_banner_btn_share">Хуваалцах</string>
+    <string name="in_app_share_banner_btn_not_now">Одоо биш</string>
 </resources>

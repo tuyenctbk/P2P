@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">Рестартирај</string>
     <string name="in_app_update_btn_dismiss">Затвори</string>
     <string name="in_app_update_installing">Се инсталира ажурирањето…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">Оценете ја апликацијата</string>
+    <string name="in_app_rate_desc">Оставете рецензија на Google Play</string>
+    <string name="in_app_share_title">Споделете со пријател</string>
+    <string name="in_app_share_desc">Препорачајте ја апликацијата на пријатели и семејство</string>
+    <string name="in_app_share_chooser_title">Сподели апликација преку</string>
+    <string name="in_app_share_message">Погледнете ја %1$s! Преземете на Google Play: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nСподелено преку %2$s: %3$s</string>
+    <string name="in_app_share_banner_title">Споделете со пријател</string>
+    <string name="in_app_share_banner_desc">Помогнете им на другите да ја откријат оваа апликација на Google Play.</string>
+    <string name="in_app_share_banner_btn_share">Сподели</string>
+    <string name="in_app_share_banner_btn_not_now">Не сега</string>
 </resources>

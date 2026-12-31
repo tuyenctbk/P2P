@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">రీస్టార్ట్ చేయండి</string>
     <string name="in_app_update_btn_dismiss">మూసివేయి</string>
     <string name="in_app_update_installing">అప్‌డేట్ ఇన్‌స్టాల్ అవుతోంది…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">ఈ యాప్‌ను రేట్ చేయండి</string>
+    <string name="in_app_rate_desc">Google Play లో సమీక్ష రాయండి</string>
+    <string name="in_app_share_title">స్నేహితుడితో పంచుకోండి</string>
+    <string name="in_app_share_desc">స్నేహితులు మరియు కుటుంబ సభ్యులకు ఈ యాప్‌ను సిఫార్సు చేయండి</string>
+    <string name="in_app_share_chooser_title">దీని ద్వారా యాప్‌ను షేర్ చేయండి</string>
+    <string name="in_app_share_message">%1$s చూడండి! Google Play లో డౌన్‌లోడ్ చేసుకోండి: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\n%2$s ద్వారా షేర్ చేయబడింది: %3$s</string>
+    <string name="in_app_share_banner_title">స్నేహితుడితో పంచుకోండి</string>
+    <string name="in_app_share_banner_desc">ఇతరులు Google Play లో ఈ యాప్‌ను కనుగొనడంలో సహాయపడండి.</string>
+    <string name="in_app_share_banner_btn_share">షేర్ చేయి</string>
+    <string name="in_app_share_banner_btn_not_now">ఇప్పుడు కాదు</string>
 </resources>

@@ -186,4 +186,17 @@
     <string name="in_app_update_btn_restart">ຣີສະຕາດ</string>
     <string name="in_app_update_btn_dismiss">ປິດ</string>
     <string name="in_app_update_installing">ກຳລັງຕິດຕັ້ງການອັບເດດ…</string>
+
+    <!-- Google Play In-App Review & Native Sharing -->
+    <string name="in_app_rate_title">ໃຫ້ຄະແນນແອັບນີ້</string>
+    <string name="in_app_rate_desc">ຂຽນຄຳຕິຊົມໃນ Google Play</string>
+    <string name="in_app_share_title">ແບ່ງປັນກັບໝູ່</string>
+    <string name="in_app_share_desc">ແນະນຳແອັບນີ້ໃຫ້ໝູ່ ແລະ ຄອບຄົວ</string>
+    <string name="in_app_share_chooser_title">ແບ່ງປັນແອັບຜ່ານ</string>
+    <string name="in_app_share_message">ລອງໃຊ້ %1$s! ດາວໂຫຼດໄດ້ໃນ Google Play: %2$s</string>
+    <string name="in_app_share_result_message">%1$s\n\nແບ່ງປັນຜ່ານ %2$s: %3$s</string>
+    <string name="in_app_share_banner_title">ແບ່ງປັນກັບໝູ່</string>
+    <string name="in_app_share_banner_desc">ຊ່ວຍຄົນອື່ນຄົ້ນພົບແອັບນີ້ໃນ Google Play.</string>
+    <string name="in_app_share_banner_btn_share">ແບ່ງປັນ</string>
+    <string name="in_app_share_banner_btn_not_now">ບໍ່ແມ່ນຕອນນີ້</string>
 </resources>
