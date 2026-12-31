@@ -174,4 +174,16 @@
     <string name="remote_config_control_title">Remote Config Feature Control</string>
     <string name="remote_config_control_subtitle">Runtime feature toggles &amp; local override testing</string>
     <string name="remote_config_banner_placeholder">Enter broadcast banner announcement…</string>
+
+    <!-- Google Play In-App Updates -->
+    <string name="in_app_update_available_title">به‌روزرسانی موجود است</string>
+    <string name="in_app_update_available_desc">نسخه جدیدتری در Google Play آماده است.</string>
+    <string name="in_app_update_btn_update">به‌روزرسانی فوری</string>
+    <string name="in_app_update_downloading">در حال دانلود به‌روزرسانی…</string>
+    <string name="in_app_update_downloading_progress">در حال دانلود به‌روزرسانی (%1$d%%)…</string>
+    <string name="in_app_update_ready_title">به‌روزرسانی آماده نصب است</string>
+    <string name="in_app_update_ready_desc">برای تکمیل به‌روزرسانی، برنامه را راه‌اندازی مجدد کنید.</string>
+    <string name="in_app_update_btn_restart">راه‌اندازی مجدد</string>
+    <string name="in_app_update_btn_dismiss">بستن</string>
+    <string name="in_app_update_installing">در حال نصب به‌روزرسانی…</string>
 </resources>

@@ -174,4 +174,16 @@
     <string name="remote_config_control_title">Remote Config Feature Control</string>
     <string name="remote_config_control_subtitle">Runtime feature toggles &amp; local override testing</string>
     <string name="remote_config_banner_placeholder">Enter broadcast banner announcement…</string>
+
+    <!-- Google Play In-App Updates -->
+    <string name="in_app_update_available_title">Na voljo je posodobitev</string>
+    <string name="in_app_update_available_desc">V storitvi Google Play je na voljo novejša različica.</string>
+    <string name="in_app_update_btn_update">Posodobi zdaj</string>
+    <string name="in_app_update_downloading">Prenašanje posodobitve…</string>
+    <string name="in_app_update_downloading_progress">Prenašanje posodobitve (%1$d%%)…</string>
+    <string name="in_app_update_ready_title">Posodobitev je pripravljena za namestitev</string>
+    <string name="in_app_update_ready_desc">Znova zaženite aplikacijo, da dokončate posodobitev.</string>
+    <string name="in_app_update_btn_restart">Znova zaženi</string>
+    <string name="in_app_update_btn_dismiss">Zapri</string>
+    <string name="in_app_update_installing">Nameščanje posodobitve…</string>
 </resources>

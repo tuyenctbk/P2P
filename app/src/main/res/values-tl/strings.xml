@@ -174,4 +174,16 @@
     <string name="remote_config_control_title">Remote Config Feature Control</string>
     <string name="remote_config_control_subtitle">Runtime feature toggles &amp; local override testing</string>
     <string name="remote_config_banner_placeholder">Enter broadcast banner announcement…</string>
+
+    <!-- Google Play In-App Updates -->
+    <string name="in_app_update_available_title">May Available na Update</string>
+    <string name="in_app_update_available_desc">May mas bagong bersyon na handa na sa Google Play.</string>
+    <string name="in_app_update_btn_update">I-update Ngayon</string>
+    <string name="in_app_update_downloading">Dina-download ang update…</string>
+    <string name="in_app_update_downloading_progress">Dina-download ang update (%1$d%%)…</string>
+    <string name="in_app_update_ready_title">Handa nang I-install ang Update</string>
+    <string name="in_app_update_ready_desc">I-restart ang app para makumpleto ang update.</string>
+    <string name="in_app_update_btn_restart">I-restart</string>
+    <string name="in_app_update_btn_dismiss">Isara</string>
+    <string name="in_app_update_installing">Ini-install ang update…</string>
 </resources>

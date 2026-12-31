@@ -107,8 +107,12 @@ class GeminiChatbotFallbackTest {
 
     @Test
     fun `UsageQuotaManager singleton reserves chat and vision counts and resets monthly period`(): Unit = runBlocking {
+        val currentMonth = UsageQuotaManager.currentMonthIso()
+        val cal = Calendar.getInstance().apply { add(Calendar.MONTH, 1) }
+        val nextMonth = String.format(java.util.Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
+
         UsageQuotaManager.resetMonthlyPeriodIfNeeded(
-            targetMonthIso = "2026-11",
+            targetMonthIso = currentMonth,
             forceReset = true
         )
 
@@ -122,21 +126,21 @@ class GeminiChatbotFallbackTest {
         assertEquals(1, afterUsage.visionUsed)
         assertEquals(2, afterUsage.totalCloudUsed)
 
-        val didReset = UsageQuotaManager.resetMonthlyPeriodIfNeeded(targetMonthIso = "2026-12")
+        val didReset = UsageQuotaManager.resetMonthlyPeriodIfNeeded(targetMonthIso = nextMonth)
         assertTrue(didReset)
 
         val afterReset = UsageQuotaManager.snapshot.value
-        assertEquals("2026-12", afterReset.dateIso)
+        assertEquals(nextMonth, afterReset.dateIso)
         assertEquals(0, afterReset.chatUsed)
         assertEquals(0, afterReset.visionUsed)
         assertEquals(0, afterReset.totalCloudUsed)
 
         // Calling again for same period without force does not reset
-        assertFalse(UsageQuotaManager.resetMonthlyPeriodIfNeeded(targetMonthIso = "2026-12"))
+        assertFalse(UsageQuotaManager.resetMonthlyPeriodIfNeeded(targetMonthIso = nextMonth))
 
         // Restore clean current month state
         UsageQuotaManager.resetMonthlyPeriodIfNeeded(
-            targetMonthIso = UsageQuotaManager.currentMonthIso(),
+            targetMonthIso = currentMonth,
             forceReset = true
         )
     }

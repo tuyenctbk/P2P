@@ -174,4 +174,16 @@
     <string name="remote_config_control_title">Remote Config Feature Control</string>
     <string name="remote_config_control_subtitle">Runtime feature toggles &amp; local override testing</string>
     <string name="remote_config_banner_placeholder">Enter broadcast banner announcement…</string>
+
+    <!-- Google Play In-App Updates -->
+    <string name="in_app_update_available_title">اپ ڈیٹ دستیاب ہے</string>
+    <string name="in_app_update_available_desc">نیا ورژن Google Play پر دستیاب ہے۔</string>
+    <string name="in_app_update_btn_update">ابھی اپ ڈیٹ کریں</string>
+    <string name="in_app_update_downloading">اپ ڈیٹ ڈاؤن لوڈ ہو رہی ہے…</string>
+    <string name="in_app_update_downloading_progress">اپ ڈیٹ ڈاؤن لوڈ ہو رہی ہے (%1$d%%)…</string>
+    <string name="in_app_update_ready_title">اپ ڈیٹ انسٹال کرنے کے لیے تیار ہے</string>
+    <string name="in_app_update_ready_desc">اپ ڈیٹ مکمل کرنے کے لیے ایپ کو دوبارہ شروع کریں۔</string>
+    <string name="in_app_update_btn_restart">دوبارہ شروع کریں</string>
+    <string name="in_app_update_btn_dismiss">بند کریں</string>
+    <string name="in_app_update_installing">اپ ڈیٹ انسٹال ہو رہی ہے…</string>
 </resources>

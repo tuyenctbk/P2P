@@ -174,4 +174,16 @@
     <string name="remote_config_control_title">Remote Config Feature Control</string>
     <string name="remote_config_control_subtitle">Runtime feature toggles &amp; local override testing</string>
     <string name="remote_config_banner_placeholder">Enter broadcast banner announcement…</string>
+
+    <!-- Google Play In-App Updates -->
+    <string name="in_app_update_available_title">Даступна абнаўленне</string>
+    <string name="in_app_update_available_desc">Новая версія даступная ў Google Play.</string>
+    <string name="in_app_update_btn_update">Абнавіць зараз</string>
+    <string name="in_app_update_downloading">Спампоўка абнаўлення…</string>
+    <string name="in_app_update_downloading_progress">Спампоўка абнаўлення (%1$d%%)…</string>
+    <string name="in_app_update_ready_title">Абнаўленне гатова да ўсталёўкі</string>
+    <string name="in_app_update_ready_desc">Перазапусціце праграму, каб завяршыць абнаўленне.</string>
+    <string name="in_app_update_btn_restart">Перазапусціць</string>
+    <string name="in_app_update_btn_dismiss">Закрыць</string>
+    <string name="in_app_update_installing">Усталёўка абнаўлення…</string>
 </resources>

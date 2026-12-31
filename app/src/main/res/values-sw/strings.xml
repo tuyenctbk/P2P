@@ -174,4 +174,16 @@
     <string name="remote_config_control_title">Remote Config Feature Control</string>
     <string name="remote_config_control_subtitle">Runtime feature toggles &amp; local override testing</string>
     <string name="remote_config_banner_placeholder">Enter broadcast banner announcement…</string>
+
+    <!-- Google Play In-App Updates -->
+    <string name="in_app_update_available_title">Sasisho Linapatikana</string>
+    <string name="in_app_update_available_desc">Toleo jipya lipo tayari kwenye Google Play.</string>
+    <string name="in_app_update_btn_update">Sasisha Sasa</string>
+    <string name="in_app_update_downloading">Inapakua sasisho…</string>
+    <string name="in_app_update_downloading_progress">Inapakua sasisho (%1$d%%)…</string>
+    <string name="in_app_update_ready_title">Sasisho Tayari Kusakinishwa</string>
+    <string name="in_app_update_ready_desc">Anzisha upya programu ili kukamilisha sasisho.</string>
+    <string name="in_app_update_btn_restart">Anzisha Upya</string>
+    <string name="in_app_update_btn_dismiss">Funga</string>
+    <string name="in_app_update_installing">Inasakinisha sasisho…</string>
 </resources>

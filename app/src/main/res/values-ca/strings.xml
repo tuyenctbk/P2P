@@ -174,4 +174,16 @@
     <string name="remote_config_control_title">Remote Config Feature Control</string>
     <string name="remote_config_control_subtitle">Runtime feature toggles &amp; local override testing</string>
     <string name="remote_config_banner_placeholder">Enter broadcast banner announcement…</string>
+
+    <!-- Google Play In-App Updates -->
+    <string name="in_app_update_available_title">Actualització disponible</string>
+    <string name="in_app_update_available_desc">Hi ha una versió més recent disponible a Google Play.</string>
+    <string name="in_app_update_btn_update">Actualitza ara</string>
+    <string name="in_app_update_downloading">Baixant l\'actualització…</string>
+    <string name="in_app_update_downloading_progress">Baixant l\'actualització (%1$d%%)…</string>
+    <string name="in_app_update_ready_title">Actualització a punt per instal·lar</string>
+    <string name="in_app_update_ready_desc">Reinicia l\'aplicació per completar l\'actualització.</string>
+    <string name="in_app_update_btn_restart">Reinicia</string>
+    <string name="in_app_update_btn_dismiss">Descarta</string>
+    <string name="in_app_update_installing">Instal·lant l\'actualització…</string>
 </resources>
