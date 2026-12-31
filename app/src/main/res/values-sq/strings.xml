@@ -199,4 +199,21 @@
     <string name="in_app_share_banner_desc">Ndihmoni të tjerët të zbulojnë këtë aplikacion në Google Play.</string>
     <string name="in_app_share_banner_btn_share">Ndaj</string>
     <string name="in_app_share_banner_btn_not_now">Jo tani</string>
+
+    <!-- Google Play Billing Tip Jar -->
+    <string name="tip_jar_title">Kavanozi i bakshisheve</string>
+    <string name="tip_jar_header">Mbajeni %1$s falas dhe pa reklama</string>
+    <string name="tip_jar_subtitle">Ky aplikacion është plotësisht falas dhe pa reklama. Bakshishet janë 100%% vullnetare, përpunohen në mënyrë të sigurt përmes Google Play dhe nuk zhbllokojnë veçori shtesë.</string>
+    <string name="tip_jar_tier_small_title">Kafe</string>
+    <string name="tip_jar_tier_small_desc">Një faleminderit i shpejtë</string>
+    <string name="tip_jar_tier_medium_title">Drekë</string>
+    <string name="tip_jar_tier_medium_desc">Mban përditësimet</string>
+    <string name="tip_jar_tier_large_title">Mbështetës</string>
+    <string name="tip_jar_tier_large_desc">Ndihmon veçoritë e reja pa reklama</string>
+    <string name="tip_jar_btn_tip">Lini një bakshish</string>
+    <string name="tip_jar_btn_not_now">Jo tani</string>
+    <string name="tip_jar_btn_dont_ask">Mos pyet më</string>
+    <string name="tip_jar_thank_you_title">Faleminderit!</string>
+    <string name="tip_jar_thank_you_desc">Mbështetja juaj ndihmon që %1$s të mbetet falas dhe pa reklama.</string>
+    <string name="tip_jar_error_unavailable">Google Play Billing nuk është i disponueshëm tani. Ju lutemi provoni më vonë.</string>
 </resources>
